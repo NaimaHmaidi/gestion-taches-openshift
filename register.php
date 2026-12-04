@@ -13,22 +13,18 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $password = $_POST["password"] ?? "";
     $confirmPassword = $_POST["confirm_password"] ?? "";
 
-    // Vérification du nom
     if ($nom === "") {
 
         $error = "Veuillez saisir votre nom.";
 
-    // Vérification email
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 
         $error = "Veuillez saisir une adresse email valide.";
 
-    // Vérification mot de passe
     } elseif (strlen($password) < 6) {
 
         $error = "Le mot de passe doit contenir au moins 6 caractères.";
 
-    // Confirmation
     } elseif ($password !== $confirmPassword) {
 
         $error = "Les mots de passe ne correspondent pas.";
@@ -37,7 +33,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         try {
 
-            // Vérifier si l'email existe déjà
             $stmt = $pdo->prepare(
                 "SELECT id FROM users WHERE email = ?"
             );
@@ -50,25 +45,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             } else {
 
-                // Hash du mot de passe
                 $hashedPassword = password_hash(
                     $password,
                     PASSWORD_DEFAULT
                 );
 
-                /*
-                 * IMPORTANT :
-                 * Aucun rôle lors de l'inscription.
-                 */
-                $role = null;
-
-                /*
-                 * Le compte reste en attente
-                 * jusqu'à attribution d'un rôle.
-                 */
+                $role = "user";
                 $statut = "en_attente";
 
-                // Création du compte
                 $stmt = $pdo->prepare("
                     INSERT INTO users
                     (nom, email, password, role, statut)
@@ -84,21 +68,24 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 ]);
 
                 $success = "
-                    Votre compte a été créé avec succès.
-                    <br><br>
-                    Votre compte est actuellement en attente
-                    d'attribution d'un rôle par un administrateur.
-                    <br>
-                    Vous recevrez un email lorsque votre rôle sera attribué.
+                Votre compte a été créé avec succès.
+                <br><br>
+                Votre compte est actuellement en attente
+                d'attribution d'un rôle par un administrateur.
+                <br>
+                Vous recevrez un email lorsque votre rôle sera attribué.
                 ";
+
             }
 
         } catch (PDOException $e) {
 
-            $error = "Erreur lors de la création du compte.";
+            $error = "Erreur PostgreSQL : " . $e->getMessage();
+
         }
     }
 }
+
 ?>
 
 <!DOCTYPE html>
