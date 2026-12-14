@@ -16,7 +16,6 @@ $pageTitle = "Utilisateurs";
 $success = "";
 $error = "";
 
-
 /* =========================================================
    MODIFIER UTILISATEUR
 ========================================================= */
@@ -53,15 +52,9 @@ if (
 
         try {
 
-            /* Récupérer l'utilisateur */
-
+            // Récupérer l'utilisateur
             $stmt = $pdo->prepare("
-                SELECT
-                    id,
-                    nom,
-                    email,
-                    role,
-                    statut
+                SELECT id, nom, email, role, statut
                 FROM users
                 WHERE id = ?
             ");
@@ -70,44 +63,36 @@ if (
 
             $userToModify = $stmt->fetch();
 
-
             if (!$userToModify) {
 
                 $error = "Utilisateur introuvable.";
 
             } else {
 
+                // ==========================================
+                // ANCIENNES INFORMATIONS
+                // ==========================================
+
                 $oldRole = $userToModify["role"];
+                $oldStatus = $userToModify["statut"];
 
-                /*
-                 * Vérifier si c'est la première attribution
-                 * d'un rôle.
-                 */
-
-                $firstRoleAssignment = empty($oldRole);
-
-                /*
-                 * Si aucun rôle n'existait avant,
-                 * le compte devient automatiquement actif.
-                 */
-
-                if ($firstRoleAssignment) {
-                    $newStatus = "actif";
-                }
-
-                /*
-                 * Vérifier si le rôle a changé.
-                 */
-
+                // Vérifier les modifications
                 $roleChanged = ($oldRole !== $newRole);
+                $statusChanged = ($oldStatus !== $newStatus);
 
+                // Détecter l'activation du compte
+                $accountActivated = (
+                    $oldStatus !== "actif"
+                    && $newStatus === "actif"
+                );
 
-                /* Mise à jour */
+                // ==========================================
+                // MISE À JOUR UTILISATEUR
+                // ==========================================
 
                 $stmt = $pdo->prepare("
                     UPDATE users
-                    SET
-                        role = ?,
+                    SET role = ?,
                         statut = ?
                     WHERE id = ?
                 ");
@@ -118,74 +103,74 @@ if (
                     $userId
                 ]);
 
+                // ==========================================
+                // ENVOI EMAIL
+                // ==========================================
 
-                /*
-                 * Envoyer un email uniquement
-                 * lorsque le rôle change.
-                 */
+                // Envoyer un email si :
+                // 1. Le compte vient d'être activé.
+                // 2. Le rôle d'un compte actif a changé.
+
+                $shouldSendEmail = (
+                    $accountActivated
+                    || ($roleChanged && $newStatus === "actif")
+                );
 
                 $emailSent = true;
 
-                if ($roleChanged) {
+                if ($shouldSendEmail) {
 
                     $emailSent = envoyerEmailActivation(
                         $userToModify["nom"],
                         $userToModify["email"],
                         $newRole
                     );
+
                 }
 
+                // ==========================================
+                // MESSAGES DE CONFIRMATION
+                // ==========================================
 
-                $roleLabel =
-                    ($newRole === "admin")
-                    ? "Administrateur"
-                    : "Utilisateur";
+                if ($shouldSendEmail && $emailSent) {
 
+                    $success =
+                        "Utilisateur modifié avec succès.<br>
+                        Un email de notification a été envoyé.";
 
-                /* Messages */
-
-                if ($roleChanged && !$emailSent) {
+                } elseif ($shouldSendEmail && !$emailSent) {
 
                     $success =
                         "Utilisateur modifié avec succès.<br>
                         <strong>Attention :</strong>
                         l'email de notification n'a pas pu être envoyé.";
 
-                } elseif ($roleChanged && $firstRoleAssignment) {
-
-                    $success =
-                        "Le rôle <strong>"
-                        . htmlspecialchars(
-                            $roleLabel,
-                            ENT_QUOTES,
-                            "UTF-8"
-                        )
-                        . "</strong> a été attribué.
-                        Le compte a été activé.
-                        Un email de notification a été envoyé.";
-
-                } elseif ($roleChanged) {
-
-                    $success =
-                        "Le rôle de l'utilisateur a été modifié.
-                        Un email de notification a été envoyé.";
-
-                } else {
+                } elseif ($roleChanged || $statusChanged) {
 
                     $success =
                         "Les informations de l'utilisateur
                         ont été modifiées avec succès.";
+
+                } else {
+
+                    $success =
+                        "Aucune modification effectuée.";
+
                 }
             }
 
         } catch (PDOException $e) {
+
+            error_log(
+                "Erreur modification utilisateur : "
+                . $e->getMessage()
+            );
 
             $error =
                 "Erreur lors de la modification de l'utilisateur.";
         }
     }
 }
-
 
 /* =========================================================
    SUPPRIMER UTILISATEUR
@@ -197,7 +182,6 @@ if (
 ) {
 
     $userId = (int)($_POST["user_id"] ?? 0);
-
 
     if ($userId <= 0) {
 
@@ -219,7 +203,6 @@ if (
 
             $stmt->execute([$userId]);
 
-
             if ($stmt->rowCount() > 0) {
 
                 $success =
@@ -233,12 +216,16 @@ if (
 
         } catch (PDOException $e) {
 
+            error_log(
+                "Erreur suppression utilisateur : "
+                . $e->getMessage()
+            );
+
             $error =
                 "Impossible de supprimer cet utilisateur.";
         }
     }
 }
-
 
 /* =========================================================
    STATISTIQUES
@@ -246,7 +233,6 @@ if (
 
 $stmt = $pdo->query("
     SELECT
-
         COUNT(*) AS total,
 
         COUNT(*) FILTER (
@@ -270,7 +256,6 @@ $stmt = $pdo->query("
 
 $stats = $stmt->fetch();
 
-
 /* =========================================================
    LISTE DES UTILISATEURS
 ========================================================= */
@@ -288,7 +273,6 @@ $stmt = $pdo->query("
 
 $users = $stmt->fetchAll();
 
-
 /* =========================================================
    HEADER
 ========================================================= */
@@ -297,13 +281,9 @@ require_once __DIR__ . "/includes/header.php";
 
 ?>
 
-
 <div class="users-page">
 
-
-    <!-- =====================================================
-         HEADER PAGE
-    ====================================================== -->
+    <!-- HEADER PAGE -->
 
     <div class="users-header">
 
@@ -322,10 +302,7 @@ require_once __DIR__ . "/includes/header.php";
 
     </div>
 
-
-    <!-- =====================================================
-         MESSAGE SUCCÈS
-    ====================================================== -->
+    <!-- MESSAGE SUCCÈS -->
 
     <?php if (!empty($success)): ?>
 
@@ -343,10 +320,7 @@ require_once __DIR__ . "/includes/header.php";
 
     <?php endif; ?>
 
-
-    <!-- =====================================================
-         MESSAGE ERREUR
-    ====================================================== -->
+    <!-- MESSAGE ERREUR -->
 
     <?php if (!empty($error)): ?>
 
@@ -368,13 +342,9 @@ require_once __DIR__ . "/includes/header.php";
 
     <?php endif; ?>
 
-
-    <!-- =====================================================
-         STATISTIQUES
-    ====================================================== -->
+    <!-- STATISTIQUES -->
 
     <div class="users-stats">
-
 
         <!-- TOTAL -->
 
@@ -398,7 +368,6 @@ require_once __DIR__ . "/includes/header.php";
 
         </div>
 
-
         <!-- ACTIFS -->
 
         <div class="user-stat-card">
@@ -421,7 +390,6 @@ require_once __DIR__ . "/includes/header.php";
 
         </div>
 
-
         <!-- ATTENTE -->
 
         <div class="user-stat-card">
@@ -443,7 +411,6 @@ require_once __DIR__ . "/includes/header.php";
             </div>
 
         </div>
-
 
         <!-- BLOQUES -->
 
@@ -469,13 +436,9 @@ require_once __DIR__ . "/includes/header.php";
 
     </div>
 
-
-    <!-- =====================================================
-         TABLE UTILISATEURS
-    ====================================================== -->
+    <!-- TABLE UTILISATEURS -->
 
     <div class="users-card">
-
 
         <div class="users-card-header">
 
@@ -491,19 +454,14 @@ require_once __DIR__ . "/includes/header.php";
 
             </div>
 
-
             <div class="users-count">
 
                 <?= count($users) ?>
-
                 utilisateur(s)
 
             </div>
 
         </div>
-
-
-        <!-- TABLE -->
 
         <div class="users-table-container">
 
@@ -537,9 +495,7 @@ require_once __DIR__ . "/includes/header.php";
 
                 </thead>
 
-
                 <tbody>
-
 
                 <?php if (empty($users)): ?>
 
@@ -567,9 +523,7 @@ require_once __DIR__ . "/includes/header.php";
 
                     </tr>
 
-
                 <?php else: ?>
-
 
                     <?php foreach ($users as $user): ?>
 
@@ -578,20 +532,13 @@ require_once __DIR__ . "/includes/header.php";
                         $userName =
                             $user["nom"] ?? "Utilisateur";
 
-                        $initial =
-                            strtoupper(
-                                substr(
-                                    $userName,
-                                    0,
-                                    1
-                                )
-                            );
+                        $initial = strtoupper(
+                            mb_substr($userName, 0, 1, "UTF-8")
+                        );
 
                         ?>
 
-
                         <tr>
-
 
                             <!-- UTILISATEUR -->
 
@@ -609,7 +556,6 @@ require_once __DIR__ . "/includes/header.php";
 
                                     </div>
 
-
                                     <div class="user-profile-info">
 
                                         <strong>
@@ -621,7 +567,6 @@ require_once __DIR__ . "/includes/header.php";
                                             ) ?>
 
                                         </strong>
-
 
                                         <?php if (
                                             (int)$user["id"]
@@ -641,7 +586,6 @@ require_once __DIR__ . "/includes/header.php";
 
                             </td>
 
-
                             <!-- EMAIL -->
 
                             <td>
@@ -657,7 +601,6 @@ require_once __DIR__ . "/includes/header.php";
                                 </span>
 
                             </td>
-
 
                             <!-- ROLE -->
 
@@ -689,7 +632,6 @@ require_once __DIR__ . "/includes/header.php";
 
                             </td>
 
-
                             <!-- STATUT -->
 
                             <td>
@@ -701,7 +643,6 @@ require_once __DIR__ . "/includes/header.php";
                                     <span class="status-badge status-active">
 
                                         <span class="status-dot"></span>
-
                                         Actif
 
                                     </span>
@@ -713,7 +654,6 @@ require_once __DIR__ . "/includes/header.php";
                                     <span class="status-badge status-pending">
 
                                         <span class="status-dot"></span>
-
                                         En attente
 
                                     </span>
@@ -725,7 +665,6 @@ require_once __DIR__ . "/includes/header.php";
                                     <span class="status-badge status-blocked">
 
                                         <span class="status-dot"></span>
-
                                         Bloqué
 
                                     </span>
@@ -733,15 +672,12 @@ require_once __DIR__ . "/includes/header.php";
                                 <?php else: ?>
 
                                     <span class="status-badge status-pending">
-
                                         Inconnu
-
                                     </span>
 
                                 <?php endif; ?>
 
                             </td>
-
 
                             <!-- ACTIONS -->
 
@@ -760,7 +696,6 @@ require_once __DIR__ . "/includes/header.php";
                                 <?php else: ?>
 
                                     <div class="user-actions">
-
 
                                         <!-- MODIFIER -->
 
@@ -793,14 +728,9 @@ require_once __DIR__ . "/includes/header.php";
                                             )'
                                         >
 
-                                            ✎
-                                            Modifier
+                                            ✎ Modifier
 
                                         </button>
-
-
-                                        
-
 
                                         <!-- SUPPRIMER -->
 
@@ -828,26 +758,23 @@ require_once __DIR__ . "/includes/header.php";
                                                 class="user-btn user-btn-delete"
                                             >
 
-                                                🗑
-                                                Supprimer
+                                                🗑 Supprimer
 
                                             </button>
 
                                             <!-- RESET PASSWORD -->
 
-                                        <a
-                                            href="reset_password.php?id=<?= (int)$user["id"] ?>"
-                                            class="user-btn user-btn-reset"
-                                            title="Réinitialiser le mot de passe"
-                                        >
+                                            <a
+                                                href="reset_password.php?id=<?= (int)$user["id"] ?>"
+                                                class="user-btn user-btn-reset"
+                                                title="Réinitialiser le mot de passe"
+                                            >
 
-                                            🔑
-                                            Mot de passe
+                                                🔑 Mot de passe
 
-                                        </a>
+                                            </a>
 
                                         </form>
-
 
                                     </div>
 
@@ -855,15 +782,11 @@ require_once __DIR__ . "/includes/header.php";
 
                             </td>
 
-
                         </tr>
-
 
                     <?php endforeach; ?>
 
-
                 <?php endif; ?>
-
 
                 </tbody>
 
@@ -873,13 +796,9 @@ require_once __DIR__ . "/includes/header.php";
 
     </div>
 
-
 </div>
 
-
-<!-- =========================================================
-     MODAL MODIFICATION
-========================================================= -->
+<!-- MODAL MODIFICATION -->
 
 <div
     class="edit-modal-overlay"
@@ -888,7 +807,6 @@ require_once __DIR__ . "/includes/header.php";
 >
 
     <div class="edit-modal">
-
 
         <!-- HEADER MODAL -->
 
@@ -906,26 +824,19 @@ require_once __DIR__ . "/includes/header.php";
 
             </div>
 
-
             <button
                 type="button"
                 class="modal-close"
                 onclick="closeEditModal()"
             >
-
                 ×
-
             </button>
 
         </div>
 
-
         <!-- BODY MODAL -->
 
         <div class="edit-modal-body">
-
-
-            <!-- UTILISATEUR -->
 
             <div class="modal-user">
 
@@ -950,7 +861,6 @@ require_once __DIR__ . "/includes/header.php";
 
             </div>
 
-
             <!-- FORMULAIRE -->
 
             <form method="POST">
@@ -966,7 +876,6 @@ require_once __DIR__ . "/includes/header.php";
                     name="user_id"
                     id="modalUserId"
                 >
-
 
                 <!-- ROLE -->
 
@@ -993,7 +902,6 @@ require_once __DIR__ . "/includes/header.php";
                     </select>
 
                 </div>
-
 
                 <!-- STATUT -->
 
@@ -1025,7 +933,6 @@ require_once __DIR__ . "/includes/header.php";
 
                 </div>
 
-
                 <!-- ACTIONS -->
 
                 <div class="modal-actions">
@@ -1035,24 +942,17 @@ require_once __DIR__ . "/includes/header.php";
                         class="modal-cancel"
                         onclick="closeEditModal()"
                     >
-
                         Annuler
-
                     </button>
-
 
                     <button
                         type="submit"
                         class="modal-save"
                     >
-
-                        ✓
-                        Enregistrer
-
+                        ✓ Enregistrer
                     </button>
 
                 </div>
-
 
             </form>
 
@@ -1061,7 +961,6 @@ require_once __DIR__ . "/includes/header.php";
     </div>
 
 </div>
-
 
 <script>
 
@@ -1073,8 +972,7 @@ function openEditModal(id, name, role, status)
 {
     document.getElementById("modalUserId").value = id;
 
-    document.getElementById("modalUserName").textContent =
-        name;
+    document.getElementById("modalUserName").textContent = name;
 
     document.getElementById("modalUserAvatar").textContent =
         name.charAt(0).toUpperCase();
@@ -1090,7 +988,6 @@ function openEditModal(id, name, role, status)
     document.body.style.overflow = "hidden";
 }
 
-
 /* =========================================================
    FERMER MODAL
 ========================================================= */
@@ -1104,23 +1001,18 @@ function closeEditModal()
     document.body.style.overflow = "";
 }
 
-
 /* =========================================================
    FERMER EN CLIQUANT À L'EXTÉRIEUR
 ========================================================= */
 
 function closeModalOutside(event)
 {
-    const modal =
-        document.getElementById("editModal");
+    const modal = document.getElementById("editModal");
 
     if (event.target === modal) {
-
         closeEditModal();
-
     }
 }
-
 
 /* =========================================================
    FERMER AVEC ESC
@@ -1130,18 +1022,13 @@ document.addEventListener(
     "keydown",
     function(event)
     {
-
         if (event.key === "Escape") {
-
             closeEditModal();
-
         }
-
     }
 );
 
 </script>
-
 
 <?php
 
@@ -1150,9 +1037,7 @@ document.addEventListener(
 ========================================================= */
 
 if (
-    file_exists(
-        __DIR__ . "/includes/footer.php"
-    )
+    file_exists(__DIR__ . "/includes/footer.php")
 ) {
 
     require_once __DIR__ . "/includes/footer.php";
