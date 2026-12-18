@@ -1,197 +1,192 @@
 <?php
 
-use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\Exception;
-
-require_once __DIR__ . '/../vendor/autoload.php';
-
 /**
- * Envoyer un email après l'activation d'un utilisateur.
+ * Envoie un email après l'activation d'un utilisateur.
+ * API Brevo HTTPS - OpenShift
  */
 function envoyerEmailActivation($nom, $email, $role)
 {
-    $mail = new PHPMailer(true);
+    // Configuration Brevo
+    $apiKey = getenv('BREVO_API_KEY');
+    $senderEmail = 'hamidinaima2000@gmail.com';
 
-    try {
+    if (empty($apiKey)) {
+        error_log("TaskManager : BREVO_API_KEY absente.");
+        return false;
+    }
 
-        // ==========================================
-        // CONFIGURATION SMTP GMAIL
-        // ==========================================
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        error_log("TaskManager : Email destinataire invalide.");
+        return false;
+    }
 
-        $mail->isSMTP();
+    if (!function_exists('curl_init')) {
+        error_log("TaskManager : Extension PHP cURL absente.");
+        return false;
+    }
 
-        $mail->Host = 'smtp.gmail.com';
-        $mail->SMTPAuth = true;
+    // Rôle utilisateur
+    $roleLabel = ($role === 'admin')
+        ? 'Administrateur'
+        : 'Utilisateur';
 
-        // Adresse Gmail de Naima
-        $mail->Username = getenv('hmaidinaima2000@gmail.com');
+    // Sécurisation HTML
+    $nomSafe = htmlspecialchars(
+        $nom,
+        ENT_QUOTES,
+        'UTF-8'
+    );
 
-        // Mot de passe d'application Gmail
-        $mail->Password = getenv('krmo ynku qnpx epcr');
+    $roleSafe = htmlspecialchars(
+        $roleLabel,
+        ENT_QUOTES,
+        'UTF-8'
+    );
 
-        // Vérifier la configuration
-        if (empty($mail->Username) || empty($mail->Password)) {
-            throw new Exception(
-                'SMTP_USER ou SMTP_PASSWORD non configuré.'
-            );
-        }
+    // Contenu HTML
+    $htmlContent = '
+    <div style="
+        font-family:Arial,sans-serif;
+        max-width:600px;
+        margin:30px auto;
+        padding:30px;
+        background:#f8fafc;
+    ">
 
-        $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-        $mail->Port = 587;
-        $mail->Timeout = 20;
-
-        // ==========================================
-        // EXPÉDITEUR
-        // ==========================================
-
-        $mail->setFrom(
-            $mail->Username,
-            'TaskManager'
-        );
-
-        // ==========================================
-        // DESTINATAIRE
-        // ==========================================
-
-        $mail->addAddress($email, $nom);
-
-        // ==========================================
-        // CONFIGURATION EMAIL
-        // ==========================================
-
-        $mail->isHTML(true);
-        $mail->CharSet = 'UTF-8';
-
-        $mail->Subject = 'Votre compte TaskManager a été activé';
-
-        // ==========================================
-        // RÔLE UTILISATEUR
-        // ==========================================
-
-        if ($role === 'admin') {
-            $roleLabel = 'Administrateur';
-        } else {
-            $roleLabel = 'Utilisateur';
-        }
-
-        // ==========================================
-        // SÉCURISATION
-        // ==========================================
-
-        $nomSafe = htmlspecialchars(
-            $nom,
-            ENT_QUOTES,
-            'UTF-8'
-        );
-
-        $roleSafe = htmlspecialchars(
-            $roleLabel,
-            ENT_QUOTES,
-            'UTF-8'
-        );
-
-        // ==========================================
-        // CONTENU HTML
-        // ==========================================
-
-        $mail->Body = '
         <div style="
-            font-family: Arial, sans-serif;
-            max-width: 600px;
-            margin: 30px auto;
-            padding: 30px;
-            background: #f8fafc;
+            background:#6366f1;
+            color:white;
+            padding:25px;
+            border-radius:12px 12px 0 0;
+            text-align:center;
+        ">
+            <h1 style="margin:0;">
+                TaskManager
+            </h1>
+        </div>
+
+        <div style="
+            background:white;
+            padding:30px;
+            border-radius:0 0 12px 12px;
         ">
 
-            <div style="
-                background: #6366f1;
-                color: white;
-                padding: 25px;
-                border-radius: 12px 12px 0 0;
-                text-align: center;
-            ">
+            <h2>Bonjour ' . $nomSafe . ',</h2>
 
-                <h1 style="margin:0;">
-                    TaskManager
-                </h1>
+            <p>
+                Votre compte TaskManager a été validé
+                par un administrateur.
+            </p>
 
-            </div>
+            <p>
+                Vous pouvez maintenant vous connecter
+                à votre espace TaskManager.
+            </p>
 
             <div style="
-                background: white;
-                padding: 30px;
-                border-radius: 0 0 12px 12px;
+                background:#f1f5f9;
+                padding:15px;
+                border-radius:8px;
+                margin:20px 0;
             ">
-
-                <h2>
-                    Bonjour ' . $nomSafe . ',
-                </h2>
-
-                <p>
-                    Votre compte TaskManager a été
-                    validé par un administrateur.
-                </p>
-
-                <p>
-                    Vous pouvez maintenant vous connecter
-                    à votre espace TaskManager.
-                </p>
-
-                <div style="
-                    background: #f1f5f9;
-                    padding: 15px;
-                    border-radius: 8px;
-                    margin: 20px 0;
-                ">
-
-                    <strong>Rôle attribué :</strong>
-                    ' . $roleSafe . '
-
-                </div>
-
-                <p>
-                    Vous pouvez maintenant accéder
-                    à TaskManager avec votre adresse
-                    email et votre mot de passe.
-                </p>
-
-                <p style="margin-top:30px;">
-                    Cordialement,<br>
-                    <strong>Équipe TaskManager</strong>
-                </p>
-
+                <strong>Rôle attribué :</strong>
+                ' . $roleSafe . '
             </div>
+
+            <p>
+                Vous pouvez accéder à TaskManager
+                avec votre adresse email et votre mot de passe.
+            </p>
+
+            <p style="margin-top:30px;">
+                Cordialement,<br>
+                <strong>Équipe TaskManager</strong>
+            </p>
 
         </div>
-        ';
+    </div>';
 
-        // ==========================================
-        // VERSION TEXTE
-        // ==========================================
+    // Version texte
+    $textContent =
+        "Bonjour $nom,\n\n"
+        . "Votre compte TaskManager a été validé.\n"
+        . "Votre rôle : $roleLabel\n\n"
+        . "Vous pouvez maintenant vous connecter.\n\n"
+        . "Équipe TaskManager";
 
-        $mail->AltBody =
-            "Bonjour $nom,\n\n"
-            . "Votre compte TaskManager a été validé.\n"
-            . "Votre rôle : $roleLabel\n\n"
-            . "Vous pouvez maintenant vous connecter.\n\n"
-            . "Équipe TaskManager";
+    // Données envoyées à Brevo
+    $data = [
+        'sender' => [
+            'name' => 'TaskManager',
+            'email' => $senderEmail
+        ],
+        'to' => [
+            [
+                'email' => $email,
+                'name' => $nom
+            ]
+        ],
+        'subject' => 'Votre compte TaskManager a été activé',
+        'htmlContent' => $htmlContent,
+        'textContent' => $textContent
+    ];
 
-        // ==========================================
-        // ENVOI EMAIL
-        // ==========================================
+    $jsonData = json_encode(
+        $data,
+        JSON_UNESCAPED_UNICODE
+    );
 
-        $mail->send();
+    if ($jsonData === false) {
+        error_log("TaskManager : Erreur encodage JSON.");
+        return false;
+    }
 
-        return true;
+    // Connexion API Brevo
+    $ch = curl_init('https://api.brevo.com/v3/smtp/email');
 
-    } catch (Exception $e) {
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => [
+            'accept: application/json',
+            'api-key: ' . $apiKey,
+            'content-type: application/json'
+        ],
+        CURLOPT_POSTFIELDS => $jsonData,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 30
+    ]);
 
-        // Enregistrer les erreurs dans OpenShift
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+    if ($response === false) {
         error_log(
-            "Erreur SMTP TaskManager : "
-            . $e->getMessage()
+            "TaskManager : Erreur connexion Brevo : "
+            . curl_error($ch)
+        );
+
+        curl_close($ch);
+        return false;
+    }
+
+    curl_close($ch);
+
+    // Vérifier la réponse API
+    if ($httpCode < 200 || $httpCode >= 300) {
+        error_log(
+            "TaskManager : Erreur Brevo HTTP "
+            . $httpCode
+            . " - "
+            . $response
         );
 
         return false;
     }
+
+    error_log(
+        "TaskManager : Email accepté par Brevo."
+    );
+
+    return true;
 }
