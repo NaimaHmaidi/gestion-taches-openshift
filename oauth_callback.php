@@ -1,7 +1,5 @@
 <?php
 
-
-
 require_once __DIR__ . '/config/auth.php';
 
 requireLogin();
@@ -11,12 +9,18 @@ if (!isAdmin()) {
     exit('Accès interdit.');
 }
 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// Vérification de sécurité OAuth
 $expectedState = $_SESSION['google_oauth_state'] ?? '';
 $receivedState = $_GET['state'] ?? '';
 
 unset($_SESSION['google_oauth_state']);
 
 if (
+    !is_string($expectedState) ||
     !is_string($receivedState) ||
     $expectedState === '' ||
     !hash_equals($expectedState, $receivedState)
@@ -25,10 +29,12 @@ if (
     exit('Échec de vérification OAuth.');
 }
 
+// Vérifier le refus de Google
 if (isset($_GET['error'])) {
     exit('Autorisation Google refusée.');
 }
 
+// Récupérer le code
 $code = $_GET['code'] ?? '';
 
 if (!is_string($code) || $code === '') {
@@ -36,6 +42,7 @@ if (!is_string($code) || $code === '') {
     exit('Code OAuth manquant.');
 }
 
+// Variables d'environnement
 $clientId = getenv('GOOGLE_CLIENT_ID');
 $clientSecret = getenv('GOOGLE_CLIENT_SECRET');
 $redirectUri = getenv('GOOGLE_REDIRECT_URI');
@@ -45,6 +52,7 @@ if (!$clientId || !$clientSecret || !$redirectUri) {
     exit('Configuration OAuth manquante.');
 }
 
+// Demande du token Google
 $ch = curl_init('https://oauth2.googleapis.com/token');
 
 curl_setopt_array($ch, [
@@ -67,6 +75,7 @@ $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 if ($response === false) {
     error_log('Erreur réseau OAuth Google.');
     curl_close($ch);
+
     http_response_code(502);
     exit('Connexion à Google impossible.');
 }
@@ -77,10 +86,12 @@ $data = json_decode($response, true);
 
 if ($httpCode !== 200 || !is_array($data)) {
     error_log('Échec de l’échange OAuth Google.');
+
     http_response_code(502);
     exit('Autorisation Google impossible.');
 }
 
+// Vérification du refresh token
 if (empty($data['refresh_token'])) {
     exit(
         'Autorisation reçue, mais aucun refresh token fourni. '
@@ -88,8 +99,22 @@ if (empty($data['refresh_token'])) {
     );
 }
 
-// Ne jamais afficher ni enregistrer le refresh token dans les logs.
-$_SESSION['google_oauth_refresh_pending'] = true;
+// Ne jamais afficher le refresh token
+// ni l'enregistrer dans les logs.
 
-echo 'Autorisation Google reçue. '
-   . 'Le jeton doit maintenant être stocké de manière sécurisée.';
+error_log(
+    '[OAUTH] Autorisation Google obtenue.'
+);
+
+echo '
+<h2>Autorisation Google réussie</h2>
+<p>
+Google a fourni un refresh token.
+Il doit maintenant être enregistré
+dans un Secret OpenShift.
+</p>
+<p>
+Ne partagez jamais ce jeton et ne
+l\'ajoutez pas à GitHub.
+</p>
+';

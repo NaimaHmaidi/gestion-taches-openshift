@@ -18,7 +18,12 @@ if (!$clientId || !$redirectUri) {
     exit('Configuration OAuth manquante.');
 }
 
-// Sécurité OAuth
+// Démarrer la session si nécessaire
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// Générer un état sécurisé
 $state = bin2hex(random_bytes(32));
 
 $_SESSION['google_oauth_state'] = $state;
