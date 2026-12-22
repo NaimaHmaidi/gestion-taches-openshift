@@ -8,7 +8,7 @@ function envoyerEmailActivation($nom, $email, $role)
 {
     // Configuration Brevo
     $apiKey = getenv('BREVO_API_KEY');
-    $senderEmail = 'hamidinaima2000@gmail.com';
+    $senderEmail = 'hmaidinaima2000@gmail.com';
 
     if (empty($apiKey)) {
         error_log("TaskManager : BREVO_API_KEY absente.");
