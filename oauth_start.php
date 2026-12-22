@@ -9,6 +9,7 @@ if (!isAdmin()) {
     exit('Accès interdit.');
 }
 
+// Configuration Google OAuth
 $clientId = getenv('GOOGLE_CLIENT_ID');
 $redirectUri = getenv('GOOGLE_REDIRECT_URI');
 
@@ -17,10 +18,12 @@ if (!$clientId || !$redirectUri) {
     exit('Configuration OAuth manquante.');
 }
 
+// Sécurité OAuth
 $state = bin2hex(random_bytes(32));
 
 $_SESSION['google_oauth_state'] = $state;
 
+// Paramètres Google OAuth
 $params = [
     'client_id' => $clientId,
     'redirect_uri' => $redirectUri,
@@ -31,8 +34,10 @@ $params = [
     'state' => $state
 ];
 
+// Construire URL Google
 $url = 'https://accounts.google.com/o/oauth2/v2/auth?'
     . http_build_query($params);
 
+// Redirection vers Google
 header('Location: ' . $url);
 exit;
