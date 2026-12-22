@@ -1,93 +1,333 @@
 <?php
 
-require_once "config/database.php";
-require_once "config/auth.php";
+require_once __DIR__ . "/config/database.php";
+require_once __DIR__ . "/config/auth.php";
+require_once __DIR__ . "/config/mail.php";
 
 requireLogin();
 
 $pageTitle = "Nouvelle tâche";
-
 $error = "";
-
 $users = [];
 
-if (isAdmin()) {
+$isAdmin = isAdmin();
 
-    $users = $pdo
-        ->query(
-            "SELECT id, nom, email
-             FROM users
-             ORDER BY nom"
-        )
-        ->fetchAll();
+/* =========================================================
+   SÉCURITÉ CSRF
+========================================================= */
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
+if (empty($_SESSION["csrf_token"])) {
+    $_SESSION["csrf_token"] = bin2hex(random_bytes(32));
+}
+
+$csrfToken = $_SESSION["csrf_token"];
+
+/* =========================================================
+   FONCTION ÉCHAPPEMENT HTML
+========================================================= */
+
+function taskEscape($value)
+{
+    return htmlspecialchars(
+        (string)$value,
+        ENT_QUOTES,
+        "UTF-8"
+    );
+}
+
+/* =========================================================
+   LISTE DES UTILISATEURS ACTIFS
+========================================================= */
+
+if ($isAdmin) {
+
+    $stmt = $pdo->query("
+        SELECT id, nom, email
+        FROM users
+        WHERE statut = 'actif'
+        ORDER BY nom
+    ");
+
+    $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/* =========================================================
+   CRÉATION D'UNE TÂCHE
+========================================================= */
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
+    $submittedToken = $_POST["csrf_token"] ?? "";
+
     $titre = trim($_POST["titre"] ?? "");
     $description = trim($_POST["description"] ?? "");
-    $date_debut = $_POST["date_debut"] ?? null;
-    $date_fin = $_POST["date_fin"] ?? null;
+
+    $date_debut = trim($_POST["date_debut"] ?? "");
+    $date_fin = trim($_POST["date_fin"] ?? "");
+
     $statut = $_POST["statut"] ?? "En attente";
     $priorite = $_POST["priorite"] ?? "Normale";
 
+    $allowedStatuses = [
+        "En attente",
+        "En cours",
+        "Terminée"
+    ];
 
-    if ($titre === "") {
+    $allowedPriorities = [
+        "Normale",
+        "Moyenne",
+        "Haute"
+    ];
+
+    /* =====================================================
+       VALIDATION
+    ===================================================== */
+
+    if (
+        !is_string($submittedToken)
+        || !hash_equals($csrfToken, $submittedToken)
+    ) {
+
+        $error = "Session invalide. Rechargez la page.";
+
+    } elseif ($titre === "") {
 
         $error = "Le titre est obligatoire.";
 
+    } elseif (mb_strlen($titre) > 255) {
+
+        $error = "Le titre est trop long.";
+
+    } elseif (!in_array($statut, $allowedStatuses, true)) {
+
+        $error = "Statut invalide.";
+
+    } elseif (!in_array($priorite, $allowedPriorities, true)) {
+
+        $error = "Priorité invalide.";
+
+    } elseif (
+        ($date_debut !== "" && !validTaskDate($date_debut))
+        || ($date_fin !== "" && !validTaskDate($date_fin))
+    ) {
+
+        $error = "Format de date invalide.";
+
+    } elseif (
+        $date_debut !== ""
+        && $date_fin !== ""
+        && $date_fin < $date_debut
+    ) {
+
+        $error = "La date de fin doit être après la date de début.";
+
     } else {
 
-        if (isAdmin()) {
+        try {
 
-            $user_id = !empty($_POST["user_id"])
-                ? (int) $_POST["user_id"]
-                : null;
+            $user_id = null;
+            $assignedUser = null;
 
-        } else {
+            /* =============================================
+               RESPONSABLE
+            ============================================= */
 
-            $user_id = $_SESSION["user_id"];
+            if ($isAdmin) {
+
+                $postedUserId = $_POST["user_id"] ?? "";
+
+                if ($postedUserId !== "") {
+
+                    $user_id = filter_var(
+                        $postedUserId,
+                        FILTER_VALIDATE_INT,
+                        [
+                            "options" => [
+                                "min_range" => 1
+                            ]
+                        ]
+                    );
+
+                    if ($user_id === false) {
+                        throw new InvalidArgumentException(
+                            "Identifiant du responsable invalide."
+                        );
+                    }
+
+                    $stmt = $pdo->prepare("
+                        SELECT id, nom, email
+                        FROM users
+                        WHERE id = ?
+                          AND statut = 'actif'
+                        LIMIT 1
+                    ");
+
+                    $stmt->execute([$user_id]);
+
+                    $assignedUser = $stmt->fetch(
+                        PDO::FETCH_ASSOC
+                    );
+
+                    if (!$assignedUser) {
+
+                        throw new InvalidArgumentException(
+                            "Responsable introuvable ou compte inactif."
+                        );
+                    }
+                }
+
+            } else {
+
+                $user_id = (int)$_SESSION["user_id"];
+            }
+
+            /* =============================================
+               ENREGISTRER LA TÂCHE
+            ============================================= */
+
+            $stmt = $pdo->prepare("
+                INSERT INTO tasks (
+                    titre,
+                    description,
+                    date_debut,
+                    date_fin,
+                    statut,
+                    priorite,
+                    user_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
+            ");
+
+            $stmt->execute([
+                $titre,
+                $description !== "" ? $description : null,
+                $date_debut !== "" ? $date_debut : null,
+                $date_fin !== "" ? $date_fin : null,
+                $statut,
+                $priorite,
+                $user_id
+            ]);
+
+            $taskId = (int)$stmt->fetchColumn();
+
+            /* =============================================
+               NOTIFICATION AUTOMATIQUE
+            ============================================= */
+
+            if (
+                $isAdmin
+                && $assignedUser !== null
+                && $taskId > 0
+            ) {
+
+                try {
+
+                    if (!function_exists("envoyerEmailAffectation")) {
+
+                        throw new RuntimeException(
+                            "La fonction envoyerEmailAffectation() "
+                            . "est absente de config/mail.php."
+                        );
+                    }
+
+                    error_log(
+                        "[TASK] Tentative notification tâche ID : "
+                        . $taskId
+                    );
+
+                    $emailSent = envoyerEmailAffectation(
+                        $assignedUser["nom"],
+                        $assignedUser["email"],
+                        $titre,
+                        $description,
+                        $priorite,
+                        $date_fin !== "" ? $date_fin : null
+                    );
+
+                    if ($emailSent === true) {
+
+                        error_log(
+                            "[TASK] Notification acceptée par "
+                            . "le service d'envoi. Tâche ID : "
+                            . $taskId
+                        );
+
+                    } else {
+
+                        error_log(
+                            "[TASK] Échec notification. Tâche ID : "
+                            . $taskId
+                        );
+                    }
+
+                } catch (Throwable $mailError) {
+
+                    error_log(
+                        "[TASK] Erreur notification tâche "
+                        . $taskId . " : "
+                        . $mailError->getMessage()
+                    );
+                }
+            }
+
+            /* =============================================
+               REDIRECTION
+            ============================================= */
+
+            header("Location: dashboard.php");
+            exit;
+
+        } catch (InvalidArgumentException $e) {
+
+            $error = $e->getMessage();
+
+        } catch (PDOException $e) {
+
+            error_log(
+                "[TASK] Erreur PostgreSQL : "
+                . $e->getMessage()
+            );
+
+            $error = "Erreur lors de la création de la tâche.";
+
         }
-
-
-        $stmt = $pdo->prepare(
-            "INSERT INTO tasks
-            (
-                titre,
-                description,
-                date_debut,
-                date_fin,
-                statut,
-                priorite,
-                user_id
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?)"
-        );
-
-
-        $stmt->execute([
-            $titre,
-            $description ?: null,
-            $date_debut ?: null,
-            $date_fin ?: null,
-            $statut,
-            $priorite,
-            $user_id
-        ]);
-
-
-        header("Location: dashboard.php");
-        exit;
     }
 }
 
-require "includes/header.php";
+/* =========================================================
+   VALIDATION DATE
+========================================================= */
+
+function validTaskDate($date)
+{
+    if (!is_string($date)) {
+        return false;
+    }
+
+    $d = DateTimeImmutable::createFromFormat(
+        "!Y-m-d",
+        $date
+    );
+
+    return $d !== false
+        && $d->format("Y-m-d") === $date;
+}
+
+/* =========================================================
+   HEADER
+========================================================= */
+
+require __DIR__ . "/includes/header.php";
 
 ?>
 
-
-<div class="page-header" >
+<div class="page-header">
 
     <div>
 
@@ -103,8 +343,10 @@ require "includes/header.php";
 
 </div>
 
-
-<div class="card form-card" style="margin: 0 auto 20px; width: 100%; max-width: 1800px;">
+<div
+    class="card form-card"
+    style="margin: 0 auto 20px; width: 100%; max-width: 1800px;"
+>
 
     <div class="card-header">
 
@@ -122,161 +364,206 @@ require "includes/header.php";
 
     </div>
 
-
     <div class="form-body">
+
+        <!-- MESSAGE ERREUR -->
 
         <?php if ($error): ?>
 
             <div class="alert alert-error">
-                <?= htmlspecialchars($error) ?>
+
+                <?= taskEscape($error) ?>
+
             </div>
 
         <?php endif; ?>
 
+        <!-- FORMULAIRE -->
 
         <form method="POST">
 
+            <!-- CSRF -->
+
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="<?= taskEscape($csrfToken) ?>"
+            >
+
             <div class="form-grid">
 
+                <!-- TITRE -->
 
                 <div class="form-group full">
 
-                    <label class="form-label">
+                    <label class="form-label" for="titre">
                         Titre *
                     </label>
 
                     <input
                         type="text"
+                        id="titre"
                         name="titre"
                         class="form-control"
                         placeholder="Ex : Installer un serveur"
-                        value="<?= htmlspecialchars(
-                            $_POST['titre'] ?? ''
+                        maxlength="255"
+                        value="<?= taskEscape(
+                            $_POST["titre"] ?? ""
                         ) ?>"
                         required
                     >
 
                 </div>
 
+                <!-- DESCRIPTION -->
 
                 <div class="form-group full">
 
-                    <label class="form-label">
+                    <label class="form-label" for="description">
                         Description
                     </label>
 
                     <textarea
+                        id="description"
                         name="description"
                         class="form-control"
                         placeholder="Description de la tâche..."
-                    ><?= htmlspecialchars(
-                        $_POST['description'] ?? ''
+                    ><?= taskEscape(
+                        $_POST["description"] ?? ""
                     ) ?></textarea>
 
                 </div>
 
+                <!-- DATE DÉBUT -->
 
                 <div class="form-group">
 
-                    <label class="form-label">
+                    <label class="form-label" for="date_debut">
                         Date de début
                     </label>
 
                     <input
                         type="date"
+                        id="date_debut"
                         name="date_debut"
                         class="form-control"
-                        value="<?= htmlspecialchars(
-                            $_POST['date_debut'] ?? ''
+                        value="<?= taskEscape(
+                            $_POST["date_debut"] ?? ""
                         ) ?>"
                     >
 
                 </div>
 
+                <!-- DATE FIN -->
 
                 <div class="form-group">
 
-                    <label class="form-label">
+                    <label class="form-label" for="date_fin">
                         Date de fin
                     </label>
 
                     <input
                         type="date"
+                        id="date_fin"
                         name="date_fin"
                         class="form-control"
-                        value="<?= htmlspecialchars(
-                            $_POST['date_fin'] ?? ''
+                        value="<?= taskEscape(
+                            $_POST["date_fin"] ?? ""
                         ) ?>"
                     >
 
                 </div>
 
+                <!-- STATUT -->
 
                 <div class="form-group">
 
-                    <label class="form-label">
+                    <label class="form-label" for="statut">
                         Statut
                     </label>
 
                     <select
+                        id="statut"
                         name="statut"
                         class="form-control"
                     >
 
-                        <option value="En attente">
-                            En attente
-                        </option>
+                        <?php
+                        $selectedStatus =
+                            $_POST["statut"] ?? "En attente";
 
-                        <option value="En cours">
-                            En cours
-                        </option>
+                        foreach (
+                            ["En attente", "En cours", "Terminée"]
+                            as $statusOption
+                        ):
+                        ?>
 
-                        <option value="Terminée">
-                            Terminée
-                        </option>
+                            <option
+                                value="<?= taskEscape($statusOption) ?>"
+                                <?= $selectedStatus === $statusOption
+                                    ? "selected"
+                                    : "" ?>
+                            >
+                                <?= taskEscape($statusOption) ?>
+                            </option>
+
+                        <?php endforeach; ?>
 
                     </select>
 
                 </div>
 
+                <!-- PRIORITÉ -->
 
                 <div class="form-group">
 
-                    <label class="form-label">
+                    <label class="form-label" for="priorite">
                         Priorité
                     </label>
 
                     <select
+                        id="priorite"
                         name="priorite"
                         class="form-control"
                     >
 
-                        <option value="Normale">
-                            Normale
-                        </option>
+                        <?php
+                        $selectedPriority =
+                            $_POST["priorite"] ?? "Normale";
 
-                        <option value="Moyenne">
-                            Moyenne
-                        </option>
+                        foreach (
+                            ["Normale", "Moyenne", "Haute"]
+                            as $priorityOption
+                        ):
+                        ?>
 
-                        <option value="Haute">
-                            Haute
-                        </option>
+                            <option
+                                value="<?= taskEscape($priorityOption) ?>"
+                                <?= $selectedPriority === $priorityOption
+                                    ? "selected"
+                                    : "" ?>
+                            >
+                                <?= taskEscape($priorityOption) ?>
+                            </option>
+
+                        <?php endforeach; ?>
 
                     </select>
 
                 </div>
 
+                <!-- RESPONSABLE -->
 
-                <?php if (isAdmin()): ?>
+                <?php if ($isAdmin): ?>
 
                     <div class="form-group full">
 
-                        <label class="form-label">
+                        <label class="form-label" for="user_id">
                             Responsable
                         </label>
 
                         <select
+                            id="user_id"
                             name="user_id"
                             class="form-control"
                         >
@@ -288,17 +575,18 @@ require "includes/header.php";
                             <?php foreach ($users as $user): ?>
 
                                 <option
-                                    value="<?= $user['id'] ?>"
+                                    value="<?= (int)$user["id"] ?>"
+                                    <?= (string)($_POST["user_id"] ?? "")
+                                        === (string)$user["id"]
+                                        ? "selected"
+                                        : "" ?>
                                 >
 
-                                    <?= htmlspecialchars(
-                                        $user['nom']
-                                    ) ?>
+                                    <?= taskEscape($user["nom"]) ?>
 
-                                    —
-                                    <?= htmlspecialchars(
-                                        $user['email']
-                                    ) ?>
+                                    -
+
+                                    <?= taskEscape($user["email"]) ?>
 
                                 </option>
 
@@ -306,13 +594,19 @@ require "includes/header.php";
 
                         </select>
 
+                        <small>
+                            Une notification par email sera
+                            envoyée au responsable sélectionné
+                            si le service de messagerie est disponible.
+                        </small>
+
                     </div>
 
                 <?php endif; ?>
 
-
             </div>
 
+            <!-- ACTIONS -->
 
             <div class="form-actions">
 
@@ -338,5 +632,8 @@ require "includes/header.php";
 
 </div>
 
+<?php
 
-<?php require "includes/footer.php"; ?>
+require __DIR__ . "/includes/footer.php";
+
+?>
