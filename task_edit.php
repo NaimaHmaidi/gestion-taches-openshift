@@ -3,6 +3,7 @@
 require_once __DIR__ . "/config/database.php";
 require_once __DIR__ . "/config/auth.php";
 require_once __DIR__ . "/config/mail.php";
+require_once __DIR__ . "/config/task_history.php";
 
 requireLogin();
 
@@ -30,7 +31,7 @@ $csrfToken = $_SESSION["csrf_token"];
    FONCTIONS UTILITAIRES
 ========================================================= */
 
-function taskEditEscape($value)
+function taskEditEscape($value): string
 {
     return htmlspecialchars(
         (string)$value,
@@ -39,7 +40,7 @@ function taskEditEscape($value)
     );
 }
 
-function taskEditValidDate($date)
+function taskEditValidDate($date): bool
 {
     if ($date === "") {
         return true;
@@ -59,7 +60,7 @@ function taskEditValidDate($date)
 }
 
 /* =========================================================
-   IDENTIFIANT TÂCHE
+   IDENTIFIANT DE LA TÂCHE
 ========================================================= */
 
 $taskId = filter_input(
@@ -77,7 +78,7 @@ if (!$taskId) {
 }
 
 /* =========================================================
-   RÉCUPÉRATION TÂCHE
+   RÉCUPÉRATION DE LA TÂCHE
 ========================================================= */
 
 if ($isAdmin) {
@@ -113,7 +114,7 @@ if (!$task) {
 }
 
 /* =========================================================
-   LISTE DES UTILISATEURS
+   LISTE DES UTILISATEURS ACTIFS
 ========================================================= */
 
 $users = [];
@@ -131,7 +132,7 @@ if ($isAdmin) {
 }
 
 /* =========================================================
-   MODIFICATION
+   MODIFICATION DE LA TÂCHE
 ========================================================= */
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
@@ -163,7 +164,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         $error = "Le titre de la tâche est obligatoire.";
 
-    } elseif (mb_strlen($titre) > 255) {
+    } elseif (mb_strlen($titre, "UTF-8") > 255) {
 
         $error = "Le titre est trop long.";
 
@@ -193,6 +194,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     } else {
 
         try {
+
+            /* =============================================
+               DÉMARRER TRANSACTION
+            ============================================= */
 
             $pdo->beginTransaction();
 
@@ -291,7 +296,27 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             /* =============================================
-               MISE À JOUR
+               PRÉPARER LES NOUVELLES VALEURS
+            ============================================= */
+
+            $newValues = [
+                "titre" => $titre,
+                "description" => $description !== ""
+                    ? $description
+                    : null,
+                "date_debut" => $dateDebut !== ""
+                    ? $dateDebut
+                    : null,
+                "date_fin" => $dateFin !== ""
+                    ? $dateFin
+                    : null,
+                "priorite" => $priorite,
+                "statut" => $statut,
+                "user_id" => $assignedUserId
+            ];
+
+            /* =============================================
+               MISE À JOUR POSTGRESQL
             ============================================= */
 
             $stmtUpdate = $pdo->prepare("
@@ -308,17 +333,64 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             ");
 
             $stmtUpdate->execute([
-                $titre,
-                $description !== "" ? $description : null,
-                $dateDebut !== "" ? $dateDebut : null,
-                $dateFin !== "" ? $dateFin : null,
-                $priorite,
-                $statut,
-                $assignedUserId,
+                $newValues["titre"],
+                $newValues["description"],
+                $newValues["date_debut"],
+                $newValues["date_fin"],
+                $newValues["priorite"],
+                $newValues["statut"],
+                $newValues["user_id"],
                 $taskId
             ]);
 
+            /* =============================================
+               HISTORIQUE DES MODIFICATIONS
+            ============================================= */
+
+            $historyCount = 0;
+
+            foreach ($newValues as $field => $newValue) {
+
+                $oldValue = $currentTask[$field] ?? null;
+
+                // Normaliser pour comparer.
+                $oldNormalized = $oldValue === null
+                    ? null
+                    : (string)$oldValue;
+
+                $newNormalized = $newValue === null
+                    ? null
+                    : (string)$newValue;
+
+                if ($oldNormalized !== $newNormalized) {
+
+                    enregistrerHistorique(
+                        $pdo,
+                        $taskId,
+                        $userId,
+                        "modification",
+                        $field,
+                        $oldNormalized,
+                        $newNormalized
+                    );
+
+                    $historyCount++;
+                }
+            }
+
+            /* =============================================
+               VALIDER TRANSACTION
+            ============================================= */
+
             $pdo->commit();
+
+            error_log(
+                "[TASK] Modification tâche ID : "
+                . $taskId
+                . " | Historique : "
+                . $historyCount
+                . " changement(s)."
+            );
 
             /* =============================================
                NOTIFICATION DE RÉAFFECTATION
@@ -341,7 +413,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     }
 
                     error_log(
-                        "[TASK] Réaffectation tâche ID : " . $taskId
+                        "[TASK] Réaffectation tâche ID : "
+                        . $taskId
                     );
 
                     $emailSent = envoyerEmailAffectation(
@@ -375,6 +448,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 }
             }
 
+            /* =============================================
+               REDIRECTION
+            ============================================= */
+
             header("Location: dashboard.php");
             exit;
 
@@ -385,10 +462,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             if ($e instanceof InvalidArgumentException) {
+
                 $error = $e->getMessage();
+
             } else {
+
                 error_log(
-                    "[TASK] Erreur modification : "
+                    "[TASK] Erreur modification/historique : "
                     . $e->getMessage()
                 );
 
@@ -409,7 +489,10 @@ require __DIR__ . "/includes/header.php";
 <div class="page-header">
 
     <div>
-        <h1 class="page-title">Modifier la tâche</h1>
+        <h1 class="page-title">
+            Modifier la tâche
+        </h1>
+
         <p class="page-description">
             Modifier les informations et l'utilisateur assigné
         </p>
@@ -437,6 +520,7 @@ require __DIR__ . "/includes/header.php";
     <div class="card-header">
 
         <div>
+
             <div class="card-title">
                 <?= taskEditEscape($task["titre"]) ?>
             </div>
@@ -444,6 +528,7 @@ require __DIR__ . "/includes/header.php";
             <div class="card-subtitle">
                 Modification de la tâche
             </div>
+
         </div>
 
     </div>
@@ -722,4 +807,8 @@ require __DIR__ . "/includes/header.php";
 
 </div>
 
-<?php require __DIR__ . "/includes/footer.php"; ?>
+<?php
+
+require __DIR__ . "/includes/footer.php";
+
+?>

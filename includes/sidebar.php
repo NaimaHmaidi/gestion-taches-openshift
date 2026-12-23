@@ -1,10 +1,21 @@
 <?php
 
-$currentPage = basename($_SERVER['PHP_SELF']);
+$currentPage = basename($_SERVER["PHP_SELF"]);
+
+$isAdmin = isAdmin();
+
+$userName = $_SESSION["nom"] ?? "Utilisateur";
+
+$userInitial = mb_strtoupper(
+    mb_substr($userName, 0, 1, "UTF-8"),
+    "UTF-8"
+);
 
 ?>
 
 <aside class="sidebar">
+
+    <!-- BRAND -->
 
     <div class="brand">
 
@@ -26,6 +37,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 
     </div>
 
+    <!-- NAVIGATION -->
 
     <nav class="sidebar-nav">
 
@@ -33,6 +45,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             MENU
         </div>
 
+        <!-- DASHBOARD -->
 
         <a
             href="dashboard.php"
@@ -49,16 +62,15 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 
         </a>
 
+        <?php if ($isAdmin): ?>
 
-       
-
-
-        <?php if (isAdmin()): ?>
+            <!-- ADMINISTRATION -->
 
             <div class="nav-title">
                 ADMINISTRATION
             </div>
 
+            <!-- UTILISATEURS -->
 
             <a
                 href="users.php"
@@ -74,17 +86,46 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 </span>
 
             </a>
-<a
-    href="tasks.php"
-    class="nav-link <?= $currentPage === 'tasks.php' ? 'active' : '' ?>"
->
-    <span class="nav-icon">☷</span>
-    <span>Liste des tâches</span>
-</a>
+
+            <!-- LISTE DES TÂCHES -->
+
+            <a
+                href="tasks.php"
+                class="nav-link <?= $currentPage === 'tasks.php' ? 'active' : '' ?>"
+            >
+
+                <span class="nav-icon">
+                    ☷
+                </span>
+
+                <span>
+                    Liste des tâches
+                </span>
+
+            </a>
+
+            <!-- HISTORIQUE DES TÂCHES -->
+
+            <a
+                href="task_history.php"
+                class="nav-link <?= $currentPage === 'task_history.php' ? 'active' : '' ?>"
+            >
+
+                <span class="nav-icon">
+                    📜
+                </span>
+
+                <span>
+                    Historique des tâches
+                </span>
+
+            </a>
+
         <?php endif; ?>
 
     </nav>
 
+    <!-- SIDEBAR BOTTOM -->
 
     <div class="sidebar-bottom">
 
@@ -92,36 +133,40 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 
             <div class="user-avatar">
 
-                <?= strtoupper(
-                    substr(
-                        $_SESSION['nom'] ?? 'U',
-                        0,
-                        1
-                    )
+                <?= htmlspecialchars(
+                    $userInitial,
+                    ENT_QUOTES,
+                    "UTF-8"
                 ) ?>
 
             </div>
 
-
             <div class="user-info">
 
                 <strong>
+
                     <?= htmlspecialchars(
-                        $_SESSION['nom'] ?? 'Utilisateur'
+                        $userName,
+                        ENT_QUOTES,
+                        "UTF-8"
                     ) ?>
+
                 </strong>
 
                 <small>
-                    <?= isAdmin()
-                        ? 'Administrateur'
-                        : 'Utilisateur'
+
+                    <?= $isAdmin
+                        ? "Administrateur"
+                        : "Utilisateur"
                     ?>
+
                 </small>
 
             </div>
 
         </div>
 
+        <!-- DÉCONNEXION -->
 
         <a
             href="logout.php"

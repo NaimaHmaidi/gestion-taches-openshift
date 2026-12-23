@@ -3,6 +3,7 @@
 require_once __DIR__ . "/config/database.php";
 require_once __DIR__ . "/config/auth.php";
 require_once __DIR__ . "/config/mail.php";
+require_once __DIR__ . "/config/task_history.php";
 
 requireLogin();
 
@@ -27,16 +28,31 @@ if (empty($_SESSION["csrf_token"])) {
 $csrfToken = $_SESSION["csrf_token"];
 
 /* =========================================================
-   FONCTION ÉCHAPPEMENT HTML
+   FONCTIONS UTILITAIRES
 ========================================================= */
 
-function taskEscape($value)
+function taskEscape($value): string
 {
     return htmlspecialchars(
         (string)$value,
         ENT_QUOTES,
         "UTF-8"
     );
+}
+
+function validTaskDate($date): bool
+{
+    if (!is_string($date)) {
+        return false;
+    }
+
+    $d = DateTimeImmutable::createFromFormat(
+        "!Y-m-d",
+        $date
+    );
+
+    return $d !== false
+        && $d->format("Y-m-d") === $date;
 }
 
 /* =========================================================
@@ -99,7 +115,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         $error = "Le titre est obligatoire.";
 
-    } elseif (mb_strlen($titre) > 255) {
+    } elseif (mb_strlen($titre, "UTF-8") > 255) {
 
         $error = "Le titre est trop long.";
 
@@ -174,7 +190,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     );
 
                     if (!$assignedUser) {
-
                         throw new InvalidArgumentException(
                             "Responsable introuvable ou compte inactif."
                         );
@@ -185,6 +200,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $user_id = (int)$_SESSION["user_id"];
             }
+
+            /* =============================================
+               TRANSACTION POSTGRESQL
+            ============================================= */
+
+            $pdo->beginTransaction();
 
             /* =============================================
                ENREGISTRER LA TÂCHE
@@ -216,23 +237,51 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $taskId = (int)$stmt->fetchColumn();
 
+            if ($taskId <= 0) {
+                throw new RuntimeException(
+                    "Impossible de récupérer l'identifiant de la tâche."
+                );
+            }
+
             /* =============================================
-               NOTIFICATION AUTOMATIQUE
+               HISTORIQUE DE CRÉATION
+            ============================================= */
+
+            enregistrerHistorique(
+                $pdo,
+                $taskId,
+                (int)$_SESSION["user_id"],
+                "creation",
+                "titre",
+                null,
+                $titre
+            );
+
+            /* =============================================
+               VALIDER LA TRANSACTION
+            ============================================= */
+
+            $pdo->commit();
+
+            error_log(
+                "[TASK] Tâche créée et historique enregistré. ID : "
+                . $taskId
+            );
+
+            /* =============================================
+               NOTIFICATION AUTOMATIQUE BREVO
             ============================================= */
 
             if (
                 $isAdmin
                 && $assignedUser !== null
-                && $taskId > 0
             ) {
 
                 try {
 
                     if (!function_exists("envoyerEmailAffectation")) {
-
                         throw new RuntimeException(
-                            "La fonction envoyerEmailAffectation() "
-                            . "est absente de config/mail.php."
+                            "Fonction envoyerEmailAffectation() absente."
                         );
                     }
 
@@ -253,23 +302,22 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     if ($emailSent === true) {
 
                         error_log(
-                            "[TASK] Notification acceptée par "
-                            . "le service d'envoi. Tâche ID : "
-                            . $taskId
+                            "[TASK] Notification acceptée par Brevo. "
+                            . "Tâche ID : " . $taskId
                         );
 
                     } else {
 
                         error_log(
-                            "[TASK] Échec notification. Tâche ID : "
-                            . $taskId
+                            "[TASK] Échec notification. "
+                            . "Tâche ID : " . $taskId
                         );
                     }
 
                 } catch (Throwable $mailError) {
 
                     error_log(
-                        "[TASK] Erreur notification tâche "
+                        "[TASK] Erreur email tâche "
                         . $taskId . " : "
                         . $mailError->getMessage()
                     );
@@ -283,40 +331,27 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             header("Location: dashboard.php");
             exit;
 
-        } catch (InvalidArgumentException $e) {
+        } catch (Throwable $e) {
 
-            $error = $e->getMessage();
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
 
-        } catch (PDOException $e) {
+            if ($e instanceof InvalidArgumentException) {
 
-            error_log(
-                "[TASK] Erreur PostgreSQL : "
-                . $e->getMessage()
-            );
+                $error = $e->getMessage();
 
-            $error = "Erreur lors de la création de la tâche.";
+            } else {
 
+                error_log(
+                    "[TASK] Erreur création/historique : "
+                    . $e->getMessage()
+                );
+
+                $error = "Erreur lors de la création de la tâche.";
+            }
         }
     }
-}
-
-/* =========================================================
-   VALIDATION DATE
-========================================================= */
-
-function validTaskDate($date)
-{
-    if (!is_string($date)) {
-        return false;
-    }
-
-    $d = DateTimeImmutable::createFromFormat(
-        "!Y-m-d",
-        $date
-    );
-
-    return $d !== false
-        && $d->format("Y-m-d") === $date;
 }
 
 /* =========================================================
@@ -330,7 +365,6 @@ require __DIR__ . "/includes/header.php";
 <div class="page-header">
 
     <div>
-
         <h1 class="page-title">
             Nouvelle tâche
         </h1>
@@ -338,7 +372,6 @@ require __DIR__ . "/includes/header.php";
         <p class="page-description">
             Créer une nouvelle tâche
         </p>
-
     </div>
 
 </div>
@@ -351,7 +384,6 @@ require __DIR__ . "/includes/header.php";
     <div class="card-header">
 
         <div>
-
             <div class="card-title">
                 Informations de la tâche
             </div>
@@ -359,26 +391,19 @@ require __DIR__ . "/includes/header.php";
             <div class="card-subtitle">
                 Remplissez les informations ci-dessous
             </div>
-
         </div>
 
     </div>
 
     <div class="form-body">
 
-        <!-- MESSAGE ERREUR -->
-
         <?php if ($error): ?>
 
             <div class="alert alert-error">
-
                 <?= taskEscape($error) ?>
-
             </div>
 
         <?php endif; ?>
-
-        <!-- FORMULAIRE -->
 
         <form method="POST">
 
@@ -595,9 +620,8 @@ require __DIR__ . "/includes/header.php";
                         </select>
 
                         <small>
-                            Une notification par email sera
-                            envoyée au responsable sélectionné
-                            si le service de messagerie est disponible.
+                            Une notification par email sera envoyée
+                            au responsable sélectionné.
                         </small>
 
                     </div>

@@ -8,8 +8,16 @@ if (!isset($pageTitle)) {
     $pageTitle = "TaskManager";
 }
 
-/*---------------------------------------------------
-*/
+$userName = $_SESSION["nom"] ?? "Utilisateur";
+
+$userInitial = mb_strtoupper(
+    mb_substr($userName, 0, 1, "UTF-8"),
+    "UTF-8"
+);
+
+$userRole = isAdmin()
+    ? "Administrateur"
+    : "Utilisateur";
 
 ?>
 
@@ -20,18 +28,24 @@ if (!isset($pageTitle)) {
 
     <meta charset="UTF-8">
 
-   <meta name="viewport"
-      content="width=device-width, initial-scale=1.0">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
 
-<title>
-  Bienvenue sur TaskManager ✅
-</title>
+    <title>
+        <?= htmlspecialchars(
+            $pageTitle,
+            ENT_QUOTES,
+            "UTF-8"
+        ) ?> - TaskManager
+    </title>
 
-<link
-    rel="icon"
-    type="image/jpeg"
-    href="assets/images/tunisie-telecom.jpg"
->
+    <link
+        rel="icon"
+        type="image/jpeg"
+        href="assets/images/tunisie-telecom.jpg"
+    >
 
     <link
         rel="stylesheet"
@@ -55,12 +69,10 @@ if (!isset($pageTitle)) {
 
                 <div class="mini-avatar">
 
-                    <?= strtoupper(
-                        substr(
-                            $_SESSION['nom'] ?? 'U',
-                            0,
-                            1
-                        )
+                    <?= htmlspecialchars(
+                        $userInitial,
+                        ENT_QUOTES,
+                        "UTF-8"
                     ) ?>
 
                 </div>
@@ -68,16 +80,17 @@ if (!isset($pageTitle)) {
                 <div class="topbar-user-info">
 
                     <strong>
+
                         <?= htmlspecialchars(
-                            $_SESSION['nom'] ?? 'Utilisateur'
+                            $userName,
+                            ENT_QUOTES,
+                            "UTF-8"
                         ) ?>
+
                     </strong>
 
                     <span>
-                        <?= isAdmin()
-                            ? 'Administrateur'
-                            : 'Utilisateur'
-                        ?>
+                        <?= $userRole ?>
                     </span>
 
                 </div>
