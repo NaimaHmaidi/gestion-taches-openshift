@@ -11,7 +11,7 @@ $isAdmin = isAdmin();
 $pageTitle = "Liste des tâches";
 
 /* =========================================================
-   CSRF
+   PROTECTION CSRF
 ========================================================= */
 
 if (session_status() === PHP_SESSION_NONE) {
@@ -24,6 +24,10 @@ if (empty($_SESSION["csrf_token"])) {
 
 $csrfToken = $_SESSION["csrf_token"];
 
+/* =========================================================
+   ÉCHAPPEMENT HTML
+========================================================= */
+
 function tasksEscape($value): string
 {
     return htmlspecialchars(
@@ -34,7 +38,7 @@ function tasksEscape($value): string
 }
 
 /* =========================================================
-   LISTE DES TÂCHES
+   RÉCUPÉRATION DES TÂCHES
 ========================================================= */
 
 if ($isAdmin) {
@@ -79,15 +83,23 @@ require __DIR__ . "/includes/header.php";
 
 ?>
 
-<!-- HEADER -->
+<!-- =========================================================
+     HEADER PAGE
+========================================================= -->
 
 <div
     class="page-header"
-    style="width:100%;max-width:1400px;margin:0 auto 25px;"
+    style="
+        width:100%;
+        max-width:1400px;
+        margin:0 auto 25px;
+    "
 >
 
     <div>
-        <h1 class="page-title">Liste des tâches</h1>
+        <h1 class="page-title">
+            Liste des tâches
+        </h1>
 
         <p class="page-description">
             <?= $isAdmin
@@ -97,9 +109,9 @@ require __DIR__ . "/includes/header.php";
         </p>
     </div>
 
-    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <?php if ($isAdmin): ?>
 
-        <?php if ($isAdmin): ?>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
 
             <a
                 href="task_history.php"
@@ -115,49 +127,74 @@ require __DIR__ . "/includes/header.php";
                 + Nouvelle tâche
             </a>
 
-        <?php endif; ?>
+        </div>
 
-    </div>
+    <?php endif; ?>
 
 </div>
 
-<!-- RECHERCHE -->
+<!-- =========================================================
+     RECHERCHE
+========================================================= -->
 
 <div
     class="search-box"
-    style="max-width:1400px;margin:0 auto 30px;"
+    style="
+        width:100%;
+        max-width:1400px;
+        margin:0 auto 30px;
+    "
 >
 
     <input
         type="text"
         id="taskSearch"
         class="search-input"
-        placeholder="Rechercher une tâche..."
+        placeholder="🔍 Rechercher une tâche..."
         autocomplete="off"
         style="
             width:100%;
-            padding:17px;
+            height:58px;
             border:1px solid #dbe1e8;
             border-radius:11px;
+            background:#ffffff;
+            padding:0 20px;
+            color:#1e293b;
+            font-size:16px;
+            outline:none;
+            box-shadow:0 2px 6px rgba(0,0,0,0.05);
         "
     >
 
 </div>
 
-<!-- LISTE -->
+<!-- =========================================================
+     LISTE DES TÂCHES
+========================================================= -->
 
 <div class="card">
 
     <div class="card-header">
+
         <div>
-            <h2 class="card-title">Tâches</h2>
+            <h2 class="card-title">
+                Tâches
+            </h2>
+
             <p class="card-subtitle">
                 Liste des tâches enregistrées
             </p>
         </div>
+
+        <span class="badge badge-blue">
+            <?= count($tasks) ?> tâche(s)
+        </span>
+
     </div>
 
     <?php if (!empty($tasks)): ?>
+
+        <!-- TABLEAU -->
 
         <div class="table-container">
 
@@ -191,10 +228,15 @@ require __DIR__ . "/includes/header.php";
                         $task["titre"] . " " .
                         ($task["description"] ?? "") . " " .
                         ($task["user_nom"] ?? "") . " " .
+                        ($task["user_email"] ?? "") . " " .
                         ($task["statut"] ?? "") . " " .
                         ($task["priorite"] ?? ""),
                         "UTF-8"
                     );
+
+                    /* =====================================
+                       PRIORITÉ
+                    ===================================== */
 
                     $priorityClass = "badge-gray";
 
@@ -205,6 +247,10 @@ require __DIR__ . "/includes/header.php";
                     } elseif ($task["priorite"] === "Normale") {
                         $priorityClass = "badge-blue";
                     }
+
+                    /* =====================================
+                       STATUT
+                    ===================================== */
 
                     $statusClass = "badge-gray";
 
@@ -234,6 +280,7 @@ require __DIR__ . "/includes/header.php";
                             <?php if (!empty($task["description"])): ?>
 
                                 <div class="task-description">
+
                                     <?= tasksEscape(
                                         mb_strimwidth(
                                             $task["description"],
@@ -242,6 +289,7 @@ require __DIR__ . "/includes/header.php";
                                             "..."
                                         )
                                     ) ?>
+
                                 </div>
 
                             <?php endif; ?>
@@ -279,6 +327,7 @@ require __DIR__ . "/includes/header.php";
                         <!-- DATE DÉBUT -->
 
                         <td>
+
                             <?= !empty($task["date_debut"])
                                 ? date(
                                     "d/m/Y",
@@ -286,11 +335,13 @@ require __DIR__ . "/includes/header.php";
                                 )
                                 : "-"
                             ?>
+
                         </td>
 
                         <!-- DATE FIN -->
 
                         <td>
+
                             <?= !empty($task["date_fin"])
                                 ? date(
                                     "d/m/Y",
@@ -298,6 +349,7 @@ require __DIR__ . "/includes/header.php";
                                 )
                                 : "-"
                             ?>
+
                         </td>
 
                         <!-- PRIORITÉ -->
@@ -347,7 +399,7 @@ require __DIR__ . "/includes/header.php";
                                         method="POST"
                                         action="task_delete.php"
                                         style="display:inline;margin:0;"
-                                        onsubmit="return confirm('Supprimer cette tâche ?');"
+                                        onsubmit="return confirm('Voulez-vous vraiment supprimer cette tâche ?');"
                                     >
 
                                         <input
@@ -366,7 +418,11 @@ require __DIR__ . "/includes/header.php";
                                             type="submit"
                                             class="action-btn action-delete"
                                             title="Supprimer"
-                                            style="border:none;cursor:pointer;"
+                                            style="
+                                                border:none;
+                                                cursor:pointer;
+                                                font-family:inherit;
+                                            "
                                         >
                                             ×
                                         </button>
@@ -389,26 +445,60 @@ require __DIR__ . "/includes/header.php";
 
         </div>
 
-        <!-- AUCUN RÉSULTAT -->
+        <!-- AUCUN RÉSULTAT RECHERCHE -->
 
         <div
             id="noSearchResult"
-            class="empty-state"
-            style="display:none;padding:30px;"
+            class="task-empty-state"
+            style="display:none;"
         >
-            Aucun résultat pour cette recherche.
+
+            <div class="task-empty-icon">
+                🔍
+            </div>
+
+            <h3 class="task-empty-title">
+                Aucun résultat
+            </h3>
+
+            <p class="task-empty-description">
+                Aucune tâche ne correspond à votre recherche.
+            </p>
+
         </div>
 
     <?php else: ?>
 
-        <div class="empty-state">
+        <!-- AUCUNE TÂCHE -->
 
-            <div class="empty-icon">✓</div>
-            <div class="empty-title">Aucune tâche</div>
+        <div class="task-empty-state">
 
-            <div class="empty-text">
-                Vous n'avez aucune tâche pour le moment.
+            <div class="task-empty-icon">
+                📋
             </div>
+
+            <h3 class="task-empty-title">
+                Aucune tâche pour le moment
+            </h3>
+
+            <p class="task-empty-description">
+
+                <?php if ($isAdmin): ?>
+
+                    Aucune tâche n'a encore été créée.
+                    Commencez par ajouter une nouvelle tâche
+                    et assignez-la à un utilisateur.
+
+                <?php else: ?>
+
+                    Vous n'avez actuellement aucune tâche assignée.
+                    Les nouvelles tâches apparaîtront ici
+                    dès qu'un administrateur ou un responsable
+                    vous en attribuera une.
+
+                <?php endif; ?>
+
+            </p>
 
             <?php if ($isAdmin): ?>
 
@@ -416,7 +506,7 @@ require __DIR__ . "/includes/header.php";
                     href="task_add.php"
                     class="btn btn-primary"
                 >
-                    Créer une tâche
+                    + Créer une tâche
                 </a>
 
             <?php endif; ?>
@@ -427,7 +517,78 @@ require __DIR__ . "/includes/header.php";
 
 </div>
 
-<!-- RECHERCHE -->
+<!-- =========================================================
+     STYLE EMPTY STATE
+========================================================= -->
+
+<style>
+
+.task-empty-state {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    padding:65px 25px;
+    min-height:320px;
+    background:#ffffff;
+    border-radius:14px;
+}
+
+.task-empty-icon {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    width:90px;
+    height:90px;
+    margin-bottom:25px;
+    background:#eef2ff;
+    border-radius:24px;
+    font-size:42px;
+}
+
+.task-empty-title {
+    font-size:24px;
+    font-weight:700;
+    color:#1e293b;
+    margin-bottom:12px;
+}
+
+.task-empty-description {
+    max-width:520px;
+    font-size:15px;
+    line-height:1.8;
+    color:#64748b;
+    margin-bottom:25px;
+}
+
+.task-empty-state .btn {
+    margin-top:5px;
+    padding:13px 25px;
+    border-radius:10px;
+    font-weight:600;
+}
+
+@media (max-width:768px) {
+    .task-empty-state {
+        padding:45px 20px;
+        min-height:280px;
+    }
+
+    .task-empty-title {
+        font-size:20px;
+    }
+
+    .task-empty-description {
+        font-size:14px;
+    }
+}
+
+</style>
+
+<!-- =========================================================
+     RECHERCHE JAVASCRIPT
+========================================================= -->
 
 <script>
 
@@ -440,7 +601,6 @@ if (searchInput) {
     searchInput.addEventListener("input", function () {
 
         const search = this.value.toLowerCase().trim();
-
         let visibleRows = 0;
 
         taskRows.forEach(function (row) {
@@ -458,7 +618,7 @@ if (searchInput) {
         if (noSearchResult) {
             noSearchResult.style.display =
                 (search !== "" && visibleRows === 0)
-                ? "block"
+                ? "flex"
                 : "none";
         }
     });
