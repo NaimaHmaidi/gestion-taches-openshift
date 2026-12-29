@@ -122,12 +122,7 @@ require_once __DIR__ . "/includes/header.php";
 
         <?php endif; ?>
 
-        <a
-            href="task_add.php"
-            class="btn btn-primary"
-        >
-            + Nouvelle tâche
-        </a>
+       
 
     </div>
 
