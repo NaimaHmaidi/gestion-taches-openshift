@@ -14,7 +14,7 @@ $pageTitle = "Modifier la tâche";
 $error = "";
 
 /* =========================================================
-   SESSION ET PROTECTION CSRF
+   PROTECTION CSRF
 ========================================================= */
 
 if (session_status() === PHP_SESSION_NONE) {
@@ -28,7 +28,7 @@ if (empty($_SESSION["csrf_token"])) {
 $csrfToken = $_SESSION["csrf_token"];
 
 /* =========================================================
-   FONCTIONS UTILITAIRES
+   FONCTIONS
 ========================================================= */
 
 function taskEditEscape($value): string
@@ -56,7 +56,7 @@ function taskEditValidDate($date): bool
 }
 
 /* =========================================================
-   IDENTIFIANT DE LA TÂCHE
+   IDENTIFIANT TÂCHE
 ========================================================= */
 
 $taskId = filter_input(
@@ -74,7 +74,7 @@ if (!$taskId) {
 }
 
 /* =========================================================
-   RÉCUPÉRATION DE LA TÂCHE
+   RÉCUPÉRER TÂCHE
 ========================================================= */
 
 if ($isAdmin) {
@@ -110,7 +110,7 @@ if (!$task) {
 }
 
 /* =========================================================
-   LISTE DES UTILISATEURS ACTIFS
+   UTILISATEURS ACTIFS
 ========================================================= */
 
 $stmtUsers = $pdo->query("
@@ -123,7 +123,7 @@ $stmtUsers = $pdo->query("
 $users = $stmtUsers->fetchAll(PDO::FETCH_ASSOC);
 
 /* =========================================================
-   MODIFICATION DE LA TÂCHE
+   MODIFICATION
 ========================================================= */
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
@@ -141,14 +141,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         try {
 
-            /* =============================================
-               DÉMARRER TRANSACTION
-            ============================================= */
-
             $pdo->beginTransaction();
 
             /* =============================================
-               RELIRE LA TÂCHE AVEC VERROUILLAGE
+               VERROUILLAGE
             ============================================= */
 
             if ($isAdmin) {
@@ -243,25 +239,21 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $priorite = $_POST["priorite"] ?? "";
             $statut = $_POST["statut"] ?? "";
 
-            $allowedPriorities = [
-                "Normale",
-                "Moyenne",
-                "Haute"
-            ];
-
-            $allowedStatuses = [
-                "En attente",
-                "En cours",
-                "Terminée"
-            ];
-
-            if (!in_array($priorite, $allowedPriorities, true)) {
+            if (!in_array(
+                $priorite,
+                ["Normale", "Moyenne", "Haute"],
+                true
+            )) {
                 throw new InvalidArgumentException(
                     "Priorité invalide."
                 );
             }
 
-            if (!in_array($statut, $allowedStatuses, true)) {
+            if (!in_array(
+                $statut,
+                ["En attente", "En cours", "Terminée"],
+                true
+            )) {
                 throw new InvalidArgumentException(
                     "Statut invalide."
                 );
@@ -296,7 +288,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     || !taskEditValidDate($dateFin)
                 ) {
                     throw new InvalidArgumentException(
-                        "Format de date invalide."
+                        "Date invalide."
                     );
                 }
 
@@ -313,14 +305,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $newValues = [
                     "titre" => $titre,
                     "description" => $description !== ""
-                        ? $description
-                        : null,
+                        ? $description : null,
                     "date_debut" => $dateDebut !== ""
-                        ? $dateDebut
-                        : null,
+                        ? $dateDebut : null,
                     "date_fin" => $dateFin !== ""
-                        ? $dateFin
-                        : null,
+                        ? $dateFin : null,
                     "priorite" => $priorite,
                     "statut" => $statut,
                     "user_id" => $assignedUserId
@@ -328,8 +317,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $stmtUpdate = $pdo->prepare("
                     UPDATE tasks
-                    SET
-                        titre = ?,
+                    SET titre = ?,
                         description = ?,
                         date_debut = ?,
                         date_fin = ?,
@@ -352,10 +340,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             } else {
 
-                /* =========================================
-                   UTILISATEUR : CHAMPS AUTORISÉS
-                ========================================= */
-
                 $newValues = [
                     "priorite" => $priorite,
                     "statut" => $statut,
@@ -364,8 +348,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $stmtUpdate = $pdo->prepare("
                     UPDATE tasks
-                    SET
-                        priorite = ?,
+                    SET priorite = ?,
                         statut = ?,
                         user_id = ?
                     WHERE id = ?
@@ -382,28 +365,24 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 if ($stmtUpdate->rowCount() !== 1) {
                     throw new RuntimeException(
-                        "Modification impossible ou tâche non autorisée."
+                        "Modification impossible."
                     );
                 }
             }
 
             /* =============================================
-               HISTORIQUE DES MODIFICATIONS
+               HISTORIQUE
             ============================================= */
-
-            $historyCount = 0;
 
             foreach ($newValues as $field => $newValue) {
 
                 $oldValue = $currentTask[$field] ?? null;
 
                 $oldNormalized = $oldValue === null
-                    ? null
-                    : (string)$oldValue;
+                    ? null : (string)$oldValue;
 
                 $newNormalized = $newValue === null
-                    ? null
-                    : (string)$newValue;
+                    ? null : (string)$newValue;
 
                 if ($oldNormalized !== $newNormalized) {
 
@@ -416,34 +395,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         $oldNormalized,
                         $newNormalized
                     );
-
-                    $historyCount++;
                 }
             }
 
-            /* =============================================
-               VALIDER TRANSACTION
-            ============================================= */
-
             $pdo->commit();
-
-            error_log(
-                "[TASK] Modification tâche ID : "
-                . $taskId
-                . " | Historique : "
-                . $historyCount
-                . " changement(s)."
-            );
 
             /* =============================================
                NOTIFICATION BREVO
             ============================================= */
 
-            $assignmentChanged = (
-                $oldAssignedUserId !== (int)$assignedUserId
-            );
-
-            if ($assignmentChanged) {
+            if ($oldAssignedUserId !== (int)$assignedUserId) {
 
                 try {
 
@@ -456,21 +417,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                             ?? $currentTask["description"]
                             ?? "",
                         $newValues["priorite"],
-                        $currentTask["date_fin"]
+                        $newValues["date_fin"]
+                            ?? $currentTask["date_fin"]
                     );
 
-                    if ($emailSent === true) {
-
-                        error_log(
-                            "[TASK] Email de réaffectation accepté par Brevo."
-                        );
-
-                    } else {
-
-                        error_log(
-                            "[TASK] Échec email de réaffectation."
-                        );
-                    }
+                    error_log(
+                        $emailSent === true
+                            ? "[TASK] Notification acceptée par Brevo."
+                            : "[TASK] Échec notification."
+                    );
 
                 } catch (Throwable $mailError) {
 
@@ -504,10 +459,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 }
 
-/* =========================================================
-   HEADER
-========================================================= */
-
 require __DIR__ . "/includes/header.php";
 
 ?>
@@ -521,7 +472,7 @@ require __DIR__ . "/includes/header.php";
 
         <p class="page-description">
             <?= $isAdmin
-                ? "Modifier les informations et le responsable"
+                ? "Modifier toutes les informations"
                 : "Modifier la priorité, le statut et le responsable"
             ?>
         </p>
@@ -534,11 +485,9 @@ require __DIR__ . "/includes/header.php";
 </div>
 
 <?php if ($error): ?>
-
     <div class="alert alert-error">
         <?= taskEditEscape($error) ?>
     </div>
-
 <?php endif; ?>
 
 <div
@@ -710,22 +659,16 @@ require __DIR__ . "/includes/header.php";
                         class="form-control"
                     >
 
-                        <?php
-                        $selectedPriority =
-                            $_POST["priorite"]
-                            ?? $task["priorite"];
-
-                        foreach (
+                        <?php foreach (
                             ["Normale", "Moyenne", "Haute"]
                             as $option
-                        ):
-                        ?>
+                        ): ?>
 
                             <option
                                 value="<?= taskEditEscape($option) ?>"
-                                <?= $selectedPriority === $option
-                                    ? "selected"
-                                    : "" ?>
+                                <?= ($_POST["priorite"]
+                                    ?? $task["priorite"]) === $option
+                                    ? "selected" : "" ?>
                             >
                                 <?= taskEditEscape($option) ?>
                             </option>
@@ -750,22 +693,16 @@ require __DIR__ . "/includes/header.php";
                         class="form-control"
                     >
 
-                        <?php
-                        $selectedStatus =
-                            $_POST["statut"]
-                            ?? $task["statut"];
-
-                        foreach (
+                        <?php foreach (
                             ["En attente", "En cours", "Terminée"]
                             as $option
-                        ):
-                        ?>
+                        ): ?>
 
                             <option
                                 value="<?= taskEditEscape($option) ?>"
-                                <?= $selectedStatus === $option
-                                    ? "selected"
-                                    : "" ?>
+                                <?= ($_POST["statut"]
+                                    ?? $task["statut"]) === $option
+                                    ? "selected" : "" ?>
                             >
                                 <?= taskEditEscape($option) ?>
                             </option>
@@ -832,10 +769,7 @@ require __DIR__ . "/includes/header.php";
                     Annuler
                 </a>
 
-                <button
-                    type="submit"
-                    class="btn btn-primary"
-                >
+                <button type="submit" class="btn btn-primary">
                     ✓ Enregistrer les modifications
                 </button>
 
@@ -844,7 +778,6 @@ require __DIR__ . "/includes/header.php";
         </form>
 
     </div>
-
 </div>
 
 <?php require __DIR__ . "/includes/footer.php"; ?>

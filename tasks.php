@@ -10,6 +10,10 @@ $isAdmin = isAdmin();
 
 $pageTitle = "Liste des tâches";
 
+/* =========================================================
+   CSRF
+========================================================= */
+
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -22,11 +26,15 @@ $csrfToken = $_SESSION["csrf_token"];
 
 function tasksEscape($value): string
 {
-    return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8");
+    return htmlspecialchars(
+        (string)$value,
+        ENT_QUOTES,
+        "UTF-8"
+    );
 }
 
 /* =========================================================
-   RÉCUPÉRATION DES TÂCHES
+   LISTE DES TÂCHES
 ========================================================= */
 
 if ($isAdmin) {
@@ -37,7 +45,8 @@ if ($isAdmin) {
             users.nom AS user_nom,
             users.email AS user_email
         FROM tasks
-        LEFT JOIN users ON tasks.user_id = users.id
+        LEFT JOIN users
+            ON tasks.user_id = users.id
         ORDER BY tasks.created_at DESC
     ");
 
@@ -51,7 +60,8 @@ if ($isAdmin) {
             users.nom AS user_nom,
             users.email AS user_email
         FROM tasks
-        LEFT JOIN users ON tasks.user_id = users.id
+        LEFT JOIN users
+            ON tasks.user_id = users.id
         WHERE tasks.user_id = ?
         ORDER BY tasks.created_at DESC
     ");
@@ -61,12 +71,20 @@ if ($isAdmin) {
     $tasks = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
+/* =========================================================
+   HEADER
+========================================================= */
+
 require __DIR__ . "/includes/header.php";
 
 ?>
 
-<div class="page-header"
-     style="width:100%;max-width:1400px;margin:0 auto 25px;">
+<!-- HEADER -->
+
+<div
+    class="page-header"
+    style="width:100%;max-width:1400px;margin:0 auto 25px;"
+>
 
     <div>
         <h1 class="page-title">Liste des tâches</h1>
@@ -83,23 +101,32 @@ require __DIR__ . "/includes/header.php";
 
         <?php if ($isAdmin): ?>
 
-            <a href="task_history.php" class="btn btn-secondary">
+            <a
+                href="task_history.php"
+                class="btn btn-secondary"
+            >
                 📜 Historique
             </a>
 
-            <a href="task_add.php" class="btn btn-primary">
+            <a
+                href="task_add.php"
+                class="btn btn-primary"
+            >
                 + Nouvelle tâche
             </a>
 
         <?php endif; ?>
 
     </div>
+
 </div>
 
 <!-- RECHERCHE -->
 
-<div class="search-box"
-     style="max-width:1400px;margin:0 auto 30px;">
+<div
+    class="search-box"
+    style="max-width:1400px;margin:0 auto 30px;"
+>
 
     <input
         type="text"
@@ -116,6 +143,8 @@ require __DIR__ . "/includes/header.php";
     >
 
 </div>
+
+<!-- LISTE -->
 
 <div class="card">
 
@@ -194,6 +223,8 @@ require __DIR__ . "/includes/header.php";
                         data-search="<?= tasksEscape($searchData) ?>"
                     >
 
+                        <!-- TÂCHE -->
+
                         <td>
 
                             <div class="task-name">
@@ -216,6 +247,8 @@ require __DIR__ . "/includes/header.php";
                             <?php endif; ?>
 
                         </td>
+
+                        <!-- UTILISATEUR -->
 
                         <?php if ($isAdmin): ?>
 
@@ -243,6 +276,8 @@ require __DIR__ . "/includes/header.php";
 
                         <?php endif; ?>
 
+                        <!-- DATE DÉBUT -->
+
                         <td>
                             <?= !empty($task["date_debut"])
                                 ? date(
@@ -252,6 +287,8 @@ require __DIR__ . "/includes/header.php";
                                 : "-"
                             ?>
                         </td>
+
+                        <!-- DATE FIN -->
 
                         <td>
                             <?= !empty($task["date_fin"])
@@ -263,35 +300,48 @@ require __DIR__ . "/includes/header.php";
                             ?>
                         </td>
 
+                        <!-- PRIORITÉ -->
+
                         <td>
+
                             <span class="badge <?= $priorityClass ?>">
                                 <?= tasksEscape($task["priorite"]) ?>
                             </span>
+
                         </td>
 
+                        <!-- STATUT -->
+
                         <td>
+
                             <span class="badge <?= $statusClass ?>">
                                 <?= tasksEscape($task["statut"]) ?>
                             </span>
+
                         </td>
+
+                        <!-- ACTIONS -->
 
                         <td>
 
                             <div class="actions">
 
+                                <!-- MODIFIER -->
+
+                                <a
+                                    href="task_edit.php?id=<?= (int)$task["id"] ?>"
+                                    class="action-btn action-edit"
+                                    title="<?= $isAdmin
+                                        ? "Modifier"
+                                        : "Modifier priorité, statut et responsable"
+                                    ?>"
+                                >
+                                    ✎
+                                </a>
+
+                                <!-- SUPPRIMER ADMIN UNIQUEMENT -->
+
                                 <?php if ($isAdmin): ?>
-
-                                    <!-- MODIFIER -->
-
-                                    <a
-                                        href="task_edit.php?id=<?= (int)$task["id"] ?>"
-                                        class="action-btn action-edit"
-                                        title="Modifier"
-                                    >
-                                        ✎
-                                    </a>
-
-                                    <!-- SUPPRIMER -->
 
                                     <form
                                         method="POST"
@@ -323,18 +373,6 @@ require __DIR__ . "/includes/header.php";
 
                                     </form>
 
-                                <?php else: ?>
-
-                                    <!-- RÉASSIGNER -->
-
-                                    <a
-                                        href="task_edit.php?id=<?= (int)$task["id"] ?>"
-                                        class="action-btn action-edit"
-                                        title="Réassigner cette tâche"
-                                    >
-                                        ↗ Réassigner
-                                    </a>
-
                                 <?php endif; ?>
 
                             </div>
@@ -351,6 +389,8 @@ require __DIR__ . "/includes/header.php";
 
         </div>
 
+        <!-- AUCUN RÉSULTAT -->
+
         <div
             id="noSearchResult"
             class="empty-state"
@@ -364,16 +404,18 @@ require __DIR__ . "/includes/header.php";
         <div class="empty-state">
 
             <div class="empty-icon">✓</div>
-
             <div class="empty-title">Aucune tâche</div>
 
             <div class="empty-text">
-                Vous n'avez aucune tâche assignée pour le moment.
+                Vous n'avez aucune tâche pour le moment.
             </div>
 
             <?php if ($isAdmin): ?>
 
-                <a href="task_add.php" class="btn btn-primary">
+                <a
+                    href="task_add.php"
+                    class="btn btn-primary"
+                >
                     Créer une tâche
                 </a>
 
@@ -384,6 +426,8 @@ require __DIR__ . "/includes/header.php";
     <?php endif; ?>
 
 </div>
+
+<!-- RECHERCHE -->
 
 <script>
 
