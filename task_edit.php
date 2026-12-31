@@ -4,6 +4,7 @@ require_once __DIR__ . "/config/database.php";
 require_once __DIR__ . "/config/auth.php";
 require_once __DIR__ . "/config/mail.php";
 require_once __DIR__ . "/config/task_history.php";
+require_once __DIR__ . "/config/attachments.php";
 
 requireLogin();
 
@@ -28,7 +29,7 @@ if (empty($_SESSION["csrf_token"])) {
 $csrfToken = $_SESSION["csrf_token"];
 
 /* =========================================================
-   FONCTIONS
+   FONCTIONS UTILITAIRES
 ========================================================= */
 
 function taskEditEscape($value): string
@@ -55,8 +56,22 @@ function taskEditValidDate($date): bool
         && $d->format("Y-m-d") === $date;
 }
 
+function taskEditFormatDate($date): string
+{
+    if (empty($date)) {
+        return "-";
+    }
+
+    try {
+        return (new DateTimeImmutable($date))
+            ->format("d/m/Y");
+    } catch (Throwable $e) {
+        return "-";
+    }
+}
+
 /* =========================================================
-   IDENTIFIANT TÂCHE
+   IDENTIFIANT DE LA TÂCHE
 ========================================================= */
 
 $taskId = filter_input(
@@ -74,7 +89,7 @@ if (!$taskId) {
 }
 
 /* =========================================================
-   RÉCUPÉRER TÂCHE
+   RÉCUPÉRER LA TÂCHE
 ========================================================= */
 
 if ($isAdmin) {
@@ -110,7 +125,7 @@ if (!$task) {
 }
 
 /* =========================================================
-   UTILISATEURS ACTIFS
+   LISTE DES UTILISATEURS ACTIFS
 ========================================================= */
 
 $stmtUsers = $pdo->query("
@@ -123,7 +138,27 @@ $stmtUsers = $pdo->query("
 $users = $stmtUsers->fetchAll(PDO::FETCH_ASSOC);
 
 /* =========================================================
-   MODIFICATION
+   PIÈCES JOINTES
+========================================================= */
+
+$stmtAttachments = $pdo->prepare("
+    SELECT
+        id,
+        original_name,
+        mime_type,
+        file_size,
+        created_at
+    FROM task_attachments
+    WHERE task_id = ?
+    ORDER BY created_at DESC, id DESC
+");
+
+$stmtAttachments->execute([$taskId]);
+
+$attachments = $stmtAttachments->fetchAll(PDO::FETCH_ASSOC);
+
+/* =========================================================
+   MODIFICATION DE LA TÂCHE
 ========================================================= */
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
@@ -144,7 +179,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $pdo->beginTransaction();
 
             /* =============================================
-               VERROUILLAGE
+               VERROUILLER LA TÂCHE
             ============================================= */
 
             if ($isAdmin) {
@@ -305,11 +340,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $newValues = [
                     "titre" => $titre,
                     "description" => $description !== ""
-                        ? $description : null,
+                        ? $description
+                        : null,
                     "date_debut" => $dateDebut !== ""
-                        ? $dateDebut : null,
+                        ? $dateDebut
+                        : null,
                     "date_fin" => $dateFin !== ""
-                        ? $dateFin : null,
+                        ? $dateFin
+                        : null,
                     "priorite" => $priorite,
                     "statut" => $statut,
                     "user_id" => $assignedUserId
@@ -317,7 +355,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $stmtUpdate = $pdo->prepare("
                     UPDATE tasks
-                    SET titre = ?,
+                    SET
+                        titre = ?,
                         description = ?,
                         date_debut = ?,
                         date_fin = ?,
@@ -348,7 +387,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 $stmtUpdate = $pdo->prepare("
                     UPDATE tasks
-                    SET priorite = ?,
+                    SET
+                        priorite = ?,
                         statut = ?,
                         user_id = ?
                     WHERE id = ?
@@ -371,7 +411,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             /* =============================================
-               HISTORIQUE
+               HISTORIQUE DES MODIFICATIONS
             ============================================= */
 
             foreach ($newValues as $field => $newValue) {
@@ -379,10 +419,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $oldValue = $currentTask[$field] ?? null;
 
                 $oldNormalized = $oldValue === null
-                    ? null : (string)$oldValue;
+                    ? null
+                    : (string)$oldValue;
 
                 $newNormalized = $newValue === null
-                    ? null : (string)$newValue;
+                    ? null
+                    : (string)$newValue;
 
                 if ($oldNormalized !== $newNormalized) {
 
@@ -459,13 +501,22 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 }
 
+/* =========================================================
+   HEADER
+========================================================= */
+
 require __DIR__ . "/includes/header.php";
 
 ?>
 
+<!-- =========================================================
+     HEADER PAGE
+========================================================= -->
+
 <div class="page-header">
 
     <div>
+
         <h1 class="page-title">
             Modifier la tâche
         </h1>
@@ -476,6 +527,7 @@ require __DIR__ . "/includes/header.php";
                 : "Modifier la priorité, le statut et le responsable"
             ?>
         </p>
+
     </div>
 
     <a href="tasks.php" class="btn btn-secondary">
@@ -484,20 +536,31 @@ require __DIR__ . "/includes/header.php";
 
 </div>
 
+<!-- =========================================================
+     FORMULAIRE MODIFICATION
+========================================================= -->
+
 <?php if ($error): ?>
+
     <div class="alert alert-error">
         <?= taskEditEscape($error) ?>
     </div>
+
 <?php endif; ?>
 
 <div
     class="card form-card"
-    style="margin:0 auto 20px;width:100%;max-width:1800px;"
+    style="
+        margin:0 auto 20px;
+        width:100%;
+        max-width:1800px;
+    "
 >
 
     <div class="card-header">
 
         <div>
+
             <div class="card-title">
                 <?= taskEditEscape($task["titre"]) ?>
             </div>
@@ -505,6 +568,7 @@ require __DIR__ . "/includes/header.php";
             <div class="card-subtitle">
                 Modification de la tâche
             </div>
+
         </div>
 
     </div>
@@ -526,6 +590,7 @@ require __DIR__ . "/includes/header.php";
                     <!-- TITRE -->
 
                     <div class="form-group full">
+
                         <label class="form-label" for="titre">
                             Titre *
                         </label>
@@ -541,11 +606,13 @@ require __DIR__ . "/includes/header.php";
                             ) ?>"
                             required
                         >
+
                     </div>
 
                     <!-- DESCRIPTION -->
 
                     <div class="form-group full">
+
                         <label class="form-label" for="description">
                             Description
                         </label>
@@ -559,11 +626,13 @@ require __DIR__ . "/includes/header.php";
                             ?? $task["description"]
                             ?? ""
                         ) ?></textarea>
+
                     </div>
 
                     <!-- DATE DÉBUT -->
 
                     <div class="form-group">
+
                         <label class="form-label" for="date_debut">
                             Date de début
                         </label>
@@ -579,11 +648,13 @@ require __DIR__ . "/includes/header.php";
                                 ?? ""
                             ) ?>"
                         >
+
                     </div>
 
                     <!-- DATE FIN -->
 
                     <div class="form-group">
+
                         <label class="form-label" for="date_fin">
                             Date de fin
                         </label>
@@ -599,6 +670,7 @@ require __DIR__ . "/includes/header.php";
                                 ?? ""
                             ) ?>"
                         >
+
                     </div>
 
                 <?php else: ?>
@@ -630,13 +702,17 @@ require __DIR__ . "/includes/header.php";
 
                             <strong>Date de début :</strong>
                             <?= taskEditEscape(
-                                $task["date_debut"] ?? "-"
+                                taskEditFormatDate(
+                                    $task["date_debut"] ?? null
+                                )
                             ) ?>
                             <br>
 
                             <strong>Date de fin :</strong>
                             <?= taskEditEscape(
-                                $task["date_fin"] ?? "-"
+                                taskEditFormatDate(
+                                    $task["date_fin"] ?? null
+                                )
                             ) ?>
 
                         </div>
@@ -668,7 +744,8 @@ require __DIR__ . "/includes/header.php";
                                 value="<?= taskEditEscape($option) ?>"
                                 <?= ($_POST["priorite"]
                                     ?? $task["priorite"]) === $option
-                                    ? "selected" : "" ?>
+                                    ? "selected"
+                                    : "" ?>
                             >
                                 <?= taskEditEscape($option) ?>
                             </option>
@@ -702,7 +779,8 @@ require __DIR__ . "/includes/header.php";
                                 value="<?= taskEditEscape($option) ?>"
                                 <?= ($_POST["statut"]
                                     ?? $task["statut"]) === $option
-                                    ? "selected" : "" ?>
+                                    ? "selected"
+                                    : "" ?>
                             >
                                 <?= taskEditEscape($option) ?>
                             </option>
@@ -729,8 +807,7 @@ require __DIR__ . "/includes/header.php";
                     >
 
                         <?php
-                        $selectedUserId =
-                            $_POST["user_id"]
+                        $selectedUserId = $_POST["user_id"]
                             ?? $task["user_id"];
                         ?>
 
@@ -753,10 +830,12 @@ require __DIR__ . "/includes/header.php";
                     </select>
 
                     <?php if (!$isAdmin): ?>
+
                         <small>
                             Vous pouvez réassigner uniquement
                             une tâche qui vous appartient.
                         </small>
+
                     <?php endif; ?>
 
                 </div>
@@ -769,7 +848,10 @@ require __DIR__ . "/includes/header.php";
                     Annuler
                 </a>
 
-                <button type="submit" class="btn btn-primary">
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                >
                     ✓ Enregistrer les modifications
                 </button>
 
@@ -778,6 +860,229 @@ require __DIR__ . "/includes/header.php";
         </form>
 
     </div>
+
 </div>
 
-<?php require __DIR__ . "/includes/footer.php"; ?>
+<!-- =========================================================
+     PIÈCES JOINTES
+========================================================= -->
+
+<div
+    class="card form-card"
+    style="
+        margin:25px auto;
+        width:100%;
+        max-width:1800px;
+    "
+>
+
+    <div class="card-header">
+
+        <div>
+
+            <h2 class="card-title">
+                📎 Pièces jointes
+            </h2>
+
+            <p class="card-subtitle">
+                Documents associés à cette tâche
+            </p>
+
+        </div>
+
+    </div>
+
+    <div class="form-body">
+
+        <!-- UPLOAD -->
+
+        <form
+            method="POST"
+            action="task_attachment_upload.php"
+            enctype="multipart/form-data"
+        >
+
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="<?= taskEditEscape($csrfToken) ?>"
+            >
+
+            <input
+                type="hidden"
+                name="task_id"
+                value="<?= (int)$taskId ?>"
+            >
+
+            <div class="form-group">
+
+                <label class="form-label" for="attachment">
+                    Ajouter un document
+                </label>
+
+                <input
+                    type="file"
+                    id="attachment"
+                    name="attachment"
+                    class="form-control"
+                    accept=".pdf,.jpg,.jpeg,.png,.docx"
+                    required
+                >
+
+                <small>
+                    Formats autorisés : PDF, JPG, PNG, DOCX.
+                    Taille maximale : 5 Mo.
+                </small>
+
+            </div>
+
+            <div class="form-actions">
+
+                <button
+                    type="submit"
+                    class="btn btn-primary"
+                >
+                    📎 Ajouter le fichier
+                </button>
+
+            </div>
+
+        </form>
+
+        <!-- LISTE DES FICHIERS -->
+
+        <?php if (!empty($attachments)): ?>
+
+            <div
+                class="table-container"
+                style="margin-top:25px;"
+            >
+
+                <table>
+
+                    <thead>
+                        <tr>
+                            <th>Fichier</th>
+                            <th>Taille</th>
+                            <th>Date</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                    <?php foreach ($attachments as $attachment): ?>
+
+                        <tr>
+
+                            <td>
+                                <?= taskEditEscape(
+                                    $attachment["original_name"]
+                                ) ?>
+                            </td>
+
+                            <td>
+                                <?= taskAttachmentFormatSize(
+                                    (int)$attachment["file_size"]
+                                ) ?>
+                            </td>
+
+                            <td>
+                                <?= taskEditEscape(
+                                    $attachment["created_at"]
+                                ) ?>
+                            </td>
+
+                            <td>
+
+                                <!-- TÉLÉCHARGEMENT -->
+
+                                <a
+                                    href="task_attachment_download.php?id=<?= (int)$attachment["id"] ?>"
+                                    class="btn btn-secondary"
+                                >
+                                    Télécharger
+                                </a>
+
+                                <!-- SUPPRESSION ADMIN UNIQUEMENT -->
+
+                                <?php if ($isAdmin): ?>
+
+                                    <form
+                                        method="POST"
+                                        action="task_attachment_delete.php"
+                                        style="display:inline;"
+                                        onsubmit="return confirm('Supprimer cette pièce jointe ?');"
+                                    >
+
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?= taskEditEscape($csrfToken) ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="attachment_id"
+                                            value="<?= (int)$attachment["id"] ?>"
+                                        >
+
+                                        <button
+                                            type="submit"
+                                            class="btn btn-danger"
+                                        >
+                                            Supprimer
+                                        </button>
+
+                                    </form>
+
+                                <?php endif; ?>
+
+                            </td>
+
+                        </tr>
+
+                    <?php endforeach; ?>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        <?php else: ?>
+
+            <div
+                style="
+                    padding:35px;
+                    text-align:center;
+                    color:#64748b;
+                "
+            >
+
+                <div style="font-size:40px;margin-bottom:12px;">
+                    📂
+                </div>
+
+                <strong>
+                    Aucune pièce jointe
+                </strong>
+
+                <p style="margin-top:10px;">
+                    Aucun document n'a encore été ajouté
+                    à cette tâche.
+                </p>
+
+            </div>
+
+        <?php endif; ?>
+
+    </div>
+
+</div>
+
+<?php
+
+require __DIR__ . "/includes/footer.php";
+
+?>
