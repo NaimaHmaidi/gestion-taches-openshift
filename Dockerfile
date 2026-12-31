@@ -1,39 +1,40 @@
 FROM php:8.2-apache
 
+# Dépendances système et PostgreSQL
 RUN apt-get update && \
     apt-get install -y \
-    git \
-    zip \
-    unzip \
-    libpq-dev && \
+        git \
+        zip \
+        unzip \
+        libpq-dev && \
     docker-php-ext-install pdo pdo_pgsql pgsql && \
     rm -rf /var/lib/apt/lists/*
 
+# Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Configuration upload PHP
-RUN printf "upload_max_filesize=5M\npost_max_size=8M\nmax_file_uploads=20\n" \
+# Configuration PHP Upload
+RUN printf "file_uploads=On\nupload_max_filesize=5M\npost_max_size=8M\nmax_file_uploads=20\n" \
     > /usr/local/etc/php/conf.d/taskmanager-uploads.ini
-    
+
+# Répertoire application
 WORKDIR /var/www/html
 
 COPY . .
 
+# Dépendances PHP
 RUN composer install --no-dev --optimize-autoloader
 
-# Configuration PHP Upload
-RUN printf "upload_max_filesize=5M\npost_max_size=6M\nmax_file_uploads=10\n" \
-    > /usr/local/etc/php/conf.d/uploads.ini
-
-# Dossier de stockage hors du dossier public Apache
+# Dossier persistant pour les pièces jointes
 RUN mkdir -p /var/taskmanager-uploads && \
     chgrp -R 0 /var/taskmanager-uploads && \
     chmod -R g+rwX /var/taskmanager-uploads
 
-# Permissions OpenShift
+# Permissions compatibles OpenShift
 RUN chgrp -R 0 /var/www/html && \
     chmod -R g+rwX /var/www/html
 
+# Apache sur le port 8080
 RUN sed -i 's/80/8080/g' /etc/apache2/ports.conf && \
     sed -i 's/:80/:8080/g' /etc/apache2/sites-available/000-default.conf
 
